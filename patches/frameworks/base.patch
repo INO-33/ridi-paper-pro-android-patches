@@ -74,6 +74,39 @@ index 6b2de4b7f1fff92a6089915a20fe397d73fa74da..4d56da027d9e61fb09d1b812b05d8109
                  eglSwapBuffers(mDisplay, mSurface);
  
                  nsecs_t now = systemTime();
+diff --git a/core/java/android/animation/StateListAnimator.java b/core/java/android/animation/StateListAnimator.java
+index b6d6910c1dc855b81e15caeec495fa1115abdae7..8b42bff09bad8c8a81c2912af9e96011ed4bede5 100644
+--- a/core/java/android/animation/StateListAnimator.java
++++ b/core/java/android/animation/StateListAnimator.java
+@@ -47,6 +47,8 @@ import java.util.ArrayList;
+  * @attr ref android.R.styleable#StateListAnimatorItem_animation
+  */
+ public class StateListAnimator implements Cloneable {
++    private static final boolean RIDI_EINK_STATE =
++            android.os.SystemProperties.getBoolean("ro.ridi.eink_mode", false);
+ 
+     private ArrayList<Tuple> mTuples = new ArrayList<Tuple>();
+     private Tuple mLastMatch = null;
+@@ -165,7 +167,7 @@ public class StateListAnimator implements Cloneable {
+         final int count = mTuples.size();
+         for (int i = 0; i < count; i++) {
+             final Tuple tuple = mTuples.get(i);
+-            if (StateSet.stateSetMatches(tuple.mSpecs, state)) {
++            if (StateSet.stateSetMatchesForDrawable(tuple.mSpecs, state)) {
+                 match = tuple;
+                 break;
+             }
+@@ -186,6 +188,10 @@ public class StateListAnimator implements Cloneable {
+         match.mAnimator.setTarget(getTarget());
+         mRunningAnimator = match.mAnimator;
+         mRunningAnimator.start();
++        if (RIDI_EINK_STATE) {
++            // Apply the final elevation/state in this frame, without a timed loop.
++            jumpToCurrentState();
++        }
+     }
+ 
+     private void cancel() {
 diff --git a/core/java/android/app/Activity.java b/core/java/android/app/Activity.java
 index 0ff3215e127117a67e38d470925ca1768da4d974..007cdc25be05aef6a4fe066a84a9ae31b421592a 100644
 --- a/core/java/android/app/Activity.java
@@ -182,6 +215,19 @@ index 18f9e53dc528b8cfb6ce0d44a7b165d49cae73b1..dd4873a05fe0ffdfa6b6e96b42c7ae61
      /**
       * Bit mask of kinds of configuration changes that this activity
       * can handle itself (without being restarted by the system).
+diff --git a/core/java/android/content/res/ColorStateList.java b/core/java/android/content/res/ColorStateList.java
+index faf238164a0946fa9b134f0f86d2ec011cab3ca1..194b22fa5d125db1efd615e0e7a4b86b65b1e693 100644
+--- a/core/java/android/content/res/ColorStateList.java
++++ b/core/java/android/content/res/ColorStateList.java
+@@ -555,7 +555,7 @@ public class ColorStateList extends ComplexColor implements Parcelable {
+         final int setLength = mStateSpecs.length;
+         for (int i = 0; i < setLength; i++) {
+             final int[] stateSpec = mStateSpecs[i];
+-            if (StateSet.stateSetMatches(stateSpec, stateSet)) {
++            if (StateSet.stateSetMatchesForDrawable(stateSpec, stateSet)) {
+                 return mColors[i];
+             }
+         }
 diff --git a/core/java/android/os/Build.java b/core/java/android/os/Build.java
 index a2fb9db8c64bb454141a9973274838b00aa14838..f57dd4300a992e6cd6be27efbb86ee7cecd17e0a 100644
 --- a/core/java/android/os/Build.java
@@ -215,12 +261,72 @@ index a85ed9c0ce346d07f119b6d621ed93919cd340d7..94434f096923ab47d05467388ee00aee
      /**
       * @hide
       */
+diff --git a/core/java/android/util/StateSet.java b/core/java/android/util/StateSet.java
+index 4bbc0f86360317fe1765f2dfcd52fa8d014d41d0..9cd143493336dfe53ffda38f848ded3e8d2d66b9 100644
+--- a/core/java/android/util/StateSet.java
++++ b/core/java/android/util/StateSet.java
+@@ -16,6 +16,8 @@
+ 
+ package android.util;
+ 
++import android.os.SystemProperties;
++
+ import com.android.internal.R;
+ 
+ /**
+@@ -36,6 +38,10 @@ import com.android.internal.R;
+  */
+ 
+ public class StateSet {
++    // Product UI policy only; ordinary state matching and input state are unchanged.
++    private static final boolean RIDI_EINK_FEEDBACK =
++            SystemProperties.getBoolean("ro.ridi.eink_mode", false);
++
+     /**
+      * The order here is very important to
+      * {@link android.view.View#getDrawableState()}
+@@ -146,6 +152,24 @@ public class StateSet {
+      * @param stateSet an array of {@link android.view.View} states
+      */
+     public static boolean stateSetMatches(int[] stateSpec, int[] stateSet) {
++        return stateSetMatches(stateSpec, stateSet, false);
++    }
++
++    /**
++     * Matches visual selectors without transient pressed feedback on RIDI E Ink.
++     *
++     * Checked, selected, enabled, focused and custom states still match normally.
++     * This does not modify either array or View's logical pressed/input state.
++     * Keeping this separate from stateSetMatches preserves its public contract.
++     * No temporary state array or per-frame property lookup is needed.
++     * @hide
++     */
++    public static boolean stateSetMatchesForDrawable(int[] stateSpec, int[] stateSet) {
++        return stateSetMatches(stateSpec, stateSet, RIDI_EINK_FEEDBACK);
++    }
++
++    private static boolean stateSetMatches(int[] stateSpec, int[] stateSet,
++            boolean ignorePressed) {
+         if (stateSet == null) {
+             return (stateSpec == null || isWildCard(stateSpec));
+         }
+@@ -165,6 +189,10 @@ public class StateSet {
+                 mustMatch = false;
+                 stateSpecState = -stateSpecState;
+             }
++            if (ignorePressed && stateSpecState == R.attr.state_pressed) {
++                if (mustMatch) return false;
++                continue;
++            }
+             boolean found = false;
+             for (int j = 0; j < stateSetSize; j++) {
+                 final int state = stateSet[j];
 diff --git a/core/java/android/view/RidiPageScroll.java b/core/java/android/view/RidiPageScroll.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..f912ddbe40e65c8b8f58f9943929f87c44246a5c
+index 0000000000000000000000000000000000000000..ccd15fb3d0ca90d27f2a51c420a9b699155a1719
 --- /dev/null
 +++ b/core/java/android/view/RidiPageScroll.java
-@@ -0,0 +1,220 @@
+@@ -0,0 +1,261 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + * Licensed under the Apache License, Version 2.0.
@@ -238,12 +344,21 @@ index 0000000000000000000000000000000000000000..f912ddbe40e65c8b8f58f9943929f87c
 +/** One released swipe submits one immediate page on PAPER scroll containers. @hide */
 +final class RidiPageScroll {
 +    static final boolean ENABLED = SystemProperties.getBoolean("ro.ridi.eink_mode", false);
++    /**
++     * Percent of the viewport re-shown after a page turn. Third-party apps draw
++     * toolbars/bottom bars over scroll containers; without overlap, content
++     * under those overlays is skipped. Read per turn so it can be tuned live.
++     */
++    static final String OVERLAP_PROP = "persist.ridi.page_overlap_pct";
++    static final int DEFAULT_OVERLAP_PCT = 8;
++    static final int MAX_OVERLAP_PCT = 50;
 +    private final ViewGroup mView;
 +    private final int mSlop;
 +    private float mDownX, mDownY;
 +    private boolean mTracking, mMoved, mCancelledChild, mMultiTouch;
 +    private long mDownTime;
-+    private int mFirstEdge, mLastEdge;
++    private boolean mHasCut;
++    private int mCutEdge;
 +
 +    RidiPageScroll(ViewGroup view) {
 +        mView = view;
@@ -361,12 +476,17 @@ index 0000000000000000000000000000000000000000..f912ddbe40e65c8b8f58f9943929f87c
 +                : mView.getHeight() - mView.getPaddingBottom();
 +        int viewport = end - start;
 +        if (viewport <= 0) return;
-+        mFirstEdge = start; mLastEdge = end;
-+        // Root WebView has no native child rows; it uses its exact visible pixel viewport.
-+        if (!(mView instanceof WebView)) collectEdges(mView, 0, horizontal, start, end, viewport);
-+        int step = direction > 0 ? Math.max(viewport, mLastEdge - start)
-+                : Math.max(viewport, end - mFirstEdge);
-+        int delta = direction * step;
++        final int overlap = viewport * overlapPercent() / 100;
++        // Forward keeps content past (end - overlap); backward keeps content before
++        // (start + overlap). A row crossing that boundary is aligned to the new
++        // leading edge so it is shown whole instead of being skipped.
++        final int boundary = direction > 0 ? end - overlap : start + overlap;
++        mHasCut = false;
++        if (!(mView instanceof WebView)) {
++            collectCut(mView, 0, horizontal, start, end, viewport, boundary, direction);
++        }
++        int cutOffset = !mHasCut ? 0 : (direction > 0 ? mCutEdge - start : end - mCutEdge);
++        int delta = direction * pageStep(viewport, overlap, mHasCut, cutOffset);
 +        if (mView instanceof AbsListView) {
 +            // trackMotionScroll caps one call at height-1. Apply the remainder in the
 +            // same input dispatch; invalidations coalesce into one visible frame.
@@ -400,30 +520,51 @@ index 0000000000000000000000000000000000000000..f912ddbe40e65c8b8f58f9943929f87c
 +    private void turnWebPage(WebView web, boolean horizontal, int direction) {
 +        final float scale = web.getScale();
 +        if (!(scale > 0)) return;
-+        final String script = "(function(x,y,h,d,v){"
++        final String script = "(function(x,y,h,d,v,o){"
 +                + "var e=document.elementFromPoint(x,y),root=document.scrollingElement||document.documentElement;"
 +                + "while(e&&e!==root&&e!==document.body){var c=getComputedStyle(e),o=h?c.overflowX:c.overflowY;"
 +                + "if((o==='auto'||o==='scroll')&&(h?e.scrollWidth>e.clientWidth:e.scrollHeight>e.clientHeight))break;e=e.parentElement;}"
 +                + "if(!e||e===document.body)e=root;if(!e)return;"
 +                + "var size=Math.min(v,h?e.clientWidth:e.clientHeight);if(size<=0)return;"
 +                + "var pos=h?e.scrollLeft:e.scrollTop,max=Math.max(0,(h?e.scrollWidth:e.scrollHeight)-size);"
-+                + "var rect=e.getBoundingClientRect(),a=e===root?0:(h?rect.left:rect.top),b=a+size,first=a,last=b,n=0;"
++                + "var rect=e.getBoundingClientRect(),a=e===root?0:(h?rect.left:rect.top),b=a+size,n=0;"
++                + "var m=Math.floor(size*o/100),bd=d>0?b-m:a+m,cut=null;"
 +                + "function edges(p){for(var i=0;i<p.children.length&&n<256;i++){var z=p.children[i];"
 +                + "var st=getComputedStyle(z);if(st.position==='fixed'||st.position==='sticky'||st.display==='none')continue;"
 +                + "var r=z.getBoundingClientRect(),t=h?r.left:r.top,u=h?r.right:r.bottom;if(t>=b||u<=a)continue;n++;"
-+                + "if(u-t>size){edges(z);continue;}first=Math.min(first,t);last=Math.max(last,u);}}edges(e);"
-+                + "var step=d>0?Math.max(size,last-a):Math.max(size,b-first),next=Math.max(0,Math.min(max,pos+d*step));"
++                + "if(u-t>size){edges(z);continue;}"
++                + "if(t<bd&&u>bd)cut=cut===null?(d>0?t:u):(d>0?Math.min(cut,t):Math.max(cut,u));}}edges(e);"
++                + "var off=cut===null?0:(d>0?cut-a:b-cut),step=(cut!==null&&off>=size/2)?off:Math.max(1,size-m);"
++                + "var next=Math.max(0,Math.min(max,pos+d*step));"
 +                + "var old=e.style.getPropertyValue('scroll-behavior'),priority=e.style.getPropertyPriority('scroll-behavior');"
 +                + "e.style.setProperty('scroll-behavior','auto','important');if(h)e.scrollLeft=next;else e.scrollTop=next;"
 +                + "if(old)e.style.setProperty('scroll-behavior',old,priority);else e.style.removeProperty('scroll-behavior');"
 +                + "})(" + (mDownX / scale) + "," + (mDownY / scale) + "," + horizontal + ","
-+                + direction + "," + ((horizontal ? web.getWidth() : web.getHeight()) / scale) + ");";
++                + direction + "," + ((horizontal ? web.getWidth() : web.getHeight()) / scale)
++                + "," + overlapPercent() + ");";
 +        // Runs once on release; no MOVE stream, JavaScript timer, or persistent page injection.
 +        web.evaluateJavascript(script, null);
 +    }
 +
-+    private void collectEdges(ViewGroup parent, int origin, boolean horizontal,
-+            int start, int end, int viewport) {
++    static int overlapPercent() {
++        int pct = SystemProperties.getInt(OVERLAP_PROP, DEFAULT_OVERLAP_PCT);
++        return Math.max(0, Math.min(MAX_OVERLAP_PCT, pct));
++    }
++
++    /**
++     * Distance of one page turn. cutOffset is how far the row crossing the
++     * keep-boundary is from the leading edge; aligning to it shows that row
++     * whole. Rows taller than half a page fall back to pixel paging so a huge
++     * row cannot shrink the step to a crawl. Never exceeds viewport - overlap.
++     */
++    static int pageStep(int viewport, int overlap, boolean hasCut, int cutOffset) {
++        int fallback = Math.max(1, viewport - overlap);
++        if (hasCut && cutOffset >= viewport / 2 && cutOffset <= fallback) return cutOffset;
++        return fallback;
++    }
++
++    private void collectCut(ViewGroup parent, int origin, boolean horizontal,
++            int start, int end, int viewport, int boundary, int direction) {
 +        int scroll = horizontal ? parent.getScrollX() : parent.getScrollY();
 +        for (int i = 0; i < parent.getChildCount(); i++) {
 +            View child = parent.getChildAt(i);
@@ -432,20 +573,34 @@ index 0000000000000000000000000000000000000000..f912ddbe40e65c8b8f58f9943929f87c
 +            int last = first + (horizontal ? child.getWidth() : child.getHeight());
 +            if (first >= end || last <= start) continue;
 +            if (last - first > viewport) {
-+                if (child instanceof ViewGroup)
-+                    collectEdges((ViewGroup) child, first, horizontal, start, end, viewport);
-+                continue; // Oversized text/image content advances by pixels rather than being skipped.
++                if (child instanceof ViewGroup) {
++                    collectCut((ViewGroup) child, first, horizontal, start, end, viewport,
++                            boundary, direction);
++                }
++                continue; // Oversized text/image content advances by pixels.
 +            }
-+            mFirstEdge = Math.min(mFirstEdge, first);
-+            mLastEdge = Math.max(mLastEdge, last);
++            if (first < boundary && last > boundary) {
++                int edge = direction > 0 ? first : last;
++                mCutEdge = !mHasCut ? edge
++                        : (direction > 0 ? Math.min(mCutEdge, edge) : Math.max(mCutEdge, edge));
++                mHasCut = true;
++            }
 +        }
 +    }
 +}
 diff --git a/core/java/android/view/Surface.java b/core/java/android/view/Surface.java
-index 4f9dbd5ad7a09e16b7c723e4febde8ee62f5777f..be6fa2d3f3e7ffb98cd24d0e8356545396a6b620 100644
+index 4f9dbd5ad7a09e16b7c723e4febde8ee62f5777f..090a920a5cfa7b33a39840e65824a356970ad03d 100644
 --- a/core/java/android/view/Surface.java
 +++ b/core/java/android/view/Surface.java
-@@ -73,6 +73,7 @@ public class Surface implements Parcelable {
+@@ -25,6 +25,7 @@ import android.graphics.Rect;
+ import android.graphics.SurfaceTexture;
+ import android.os.Parcel;
+ import android.os.Parcelable;
++import android.os.SystemProperties;
+ import android.util.Log;
+ 
+ import dalvik.system.CloseGuard;
+@@ -73,6 +74,7 @@ public class Surface implements Parcelable {
  
      private static native long nativeGetNextFrameNumber(long nativeObject);
      private static native int nativeSetScalingMode(long nativeObject, int scalingMode);
@@ -453,7 +608,23 @@ index 4f9dbd5ad7a09e16b7c723e4febde8ee62f5777f..be6fa2d3f3e7ffb98cd24d0e83565453
      private static native void nativeSetBuffersTransform(long nativeObject, long transform);
      private static native int nativeForceScopedDisconnect(long nativeObject);
      private static native int nativeAttachAndQueueBuffer(long nativeObject, GraphicBuffer buffer);
-@@ -269,6 +270,19 @@ public class Surface implements Parcelable {
+@@ -113,6 +115,15 @@ public class Surface implements Parcelable {
+ 
+     private HwuiContext mHwuiContext;
+ 
++    /**
++     * RIDI E Ink: read-only product capability (same property as the native
++     * software-bitmap allocator). These products have no GLES2 EGL config, so
++     * creating an HwuiContext starts the HWUI GL pipeline and aborts the whole
++     * process in EglManager::loadConfig(). Fixed before zygote starts.
++     */
++    private static final boolean sRidiSoftwareOnly =
++            SystemProperties.getBoolean("ro.ridi.software_bitmaps", false);
++
+     private boolean mIsSingleBuffered;
+ 
+     /** @hide */
+@@ -269,6 +280,19 @@ public class Surface implements Parcelable {
          }
      }
  
@@ -473,6 +644,19 @@ index 4f9dbd5ad7a09e16b7c723e4febde8ee62f5777f..be6fa2d3f3e7ffb98cd24d0e83565453
      /**
       * Returns true if the consumer of this Surface is running behind the producer.
       *
+@@ -376,6 +400,12 @@ public class Surface implements Parcelable {
+     public Canvas lockHardwareCanvas() {
+         synchronized (mLock) {
+             checkNotReleasedLocked();
++            if (sRidiSoftwareOnly) {
++                // Same full-surface contract (null dirty = whole buffer).
++                // mHwuiContext stays null, so unlockCanvasAndPost() posts it
++                // through the existing software path.
++                return lockCanvas(null);
++            }
+             if (mHwuiContext == null) {
+                 mHwuiContext = new HwuiContext();
+             }
 diff --git a/core/java/android/view/SurfaceControl.java b/core/java/android/view/SurfaceControl.java
 index 1a2968f6345f49deab0a9ddd7d877deeb508d1f6..a85a36ddacdf74839ceaa1b282d8d93bdbd39fe9 100644
 --- a/core/java/android/view/SurfaceControl.java
@@ -539,11 +723,46 @@ index 1a2968f6345f49deab0a9ddd7d877deeb508d1f6..a85a36ddacdf74839ceaa1b282d8d93b
      public static boolean setActiveConfig(IBinder displayToken, int id) {
          if (displayToken == null) {
              throw new IllegalArgumentException("displayToken must not be null");
+diff --git a/core/java/android/view/ThreadedRenderer.java b/core/java/android/view/ThreadedRenderer.java
+index 32c0cf542c5735da8eef84d4fd50a32b7c401099..ab651496c926835a03449ff87f37c158ac75eccd 100644
+--- a/core/java/android/view/ThreadedRenderer.java
++++ b/core/java/android/view/ThreadedRenderer.java
+@@ -903,7 +903,19 @@ public final class ThreadedRenderer {
+         nSerializeDisplayListTree(mNativeProxy);
+     }
+ 
++    /**
++     * RIDI E Ink: products without a GLES2 EGL config. GL readback and
++     * RenderNode-to-HARDWARE-bitmap rendering would initialize EGL on the
++     * RenderThread and abort the process in EglManager::loadConfig().
++     */
++    private static final boolean sRidiSoftwareOnly =
++            SystemProperties.getBoolean("ro.ridi.software_bitmaps", false);
++
+     public static int copySurfaceInto(Surface surface, Rect srcRect, Bitmap bitmap) {
++        if (sRidiSoftwareOnly) {
++            // PixelCopy reports this through its normal result callback.
++            return PixelCopy.ERROR_UNKNOWN;
++        }
+         if (srcRect == null) {
+             // Empty rect means entire surface
+             return nCopySurfaceInto(surface, 0, 0, 0, 0, bitmap);
+@@ -919,6 +931,10 @@ public final class ThreadedRenderer {
+      * not the RenderNode from a View.
+      **/
+     public static Bitmap createHardwareBitmap(RenderNode node, int width, int height) {
++        if (sRidiSoftwareOnly) {
++            // A recorded RenderNode can only be replayed by the GL pipeline.
++            return null;
++        }
+         return nCreateHardwareBitmap(node.getNativeDisplayList(), width, height);
+     }
+ 
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e9700a1e4dd 100644
+index 47e8b58e8e327d47178b941f5b2bf364aa992df8..fd82df737c5f8171a050c4d85750dd851c94211c 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
-@@ -799,6 +799,139 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -799,6 +799,137 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       */
      public static final int NO_ID = -1;
  
@@ -643,8 +862,8 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
 +    static final int EINK_POLICY_DISABLE = 0x40000000;
 +    /**
 +     * Marks a policy the framework supplied on the application's behalf.  A
-+     * system default must never suppress the driver's ghost-cleanup promotion,
-+     * while an application's own PARTIAL request must be honored verbatim.
++     * system default is not an explicit application request. Physical panel
++     * cleanup is requested separately at app boundaries or by the user.
 +     */
 +    static final int EINK_POLICY_SYSTEM_DEFAULT = 0x10000000;
 +    /**
@@ -662,8 +881,6 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
 +    public static final int EINK_SLEEP_SEQUENCE_MAX = 0x3fff;
 +    private static final int EINK_DEFAULT_UPDATE_MODE = EINK_WAVEFORM_MODE_AUTO
 +            | EINK_AUTO_MODE_AUTOMATIC | EINK_UPDATE_MODE_PARTIAL | EINK_WAIT_MODE_NOWAIT;
-+    private static final int EINK_DEFAULT_FIRST_DRAW_MODE = EINK_WAVEFORM_MODE_GC16
-+            | EINK_UPDATE_MODE_FULL | EINK_WAIT_MODE_NOWAIT;
 +
 +    private static volatile int sEinkGlobalUpdateMode = EINK_MODE_UNSPECIFIED;
 +    private static volatile int sEinkFirstDrawUpdateMode = EINK_MODE_UNSPECIFIED;
@@ -683,7 +900,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
      /**
       * Last ID that is given to Views that are no part of activities.
       *
-@@ -3695,6 +3828,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -3695,6 +3826,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      int mPrivateFlags2;
      int mPrivateFlags3;
  
@@ -693,7 +910,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
      /**
       * This view's request for the visibility of the status bar.
       * @hide
-@@ -15363,6 +15499,284 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -15363,6 +15497,284 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
          return false;
      }
  
@@ -902,21 +1119,21 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
 +        }
 +        /*
 +         * A process-wide default accompanies every ordinary frame, so it is
-+         * never a per-frame application request. Marking it as one disabled the
-+         * driver's ghost cleanup for the whole UI.
++         * never a per-frame application request. App boundaries have their own
++         * system-side one-shot cleanup, independent of this View metadata.
 +         */
 +        return EINK_POLICY_VALID | EINK_POLICY_SYSTEM_DEFAULT
 +                | getGlobalUpdateMode();
 +    }
 +
 +    /**
-+     * Policy for a repaint of the whole window: application launch, activity
-+     * switch, menu change and popup dismissal. The previous image is gone, so
-+     * one GC16 full update clears any residue the partial waveforms left.
++     * Repainting a whole window does not imply a physical panel cleanup.
++     * Menus, popup dismissal and activity changes within an app stay partial;
++     * WindowManager requests cleanup separately when the foreground app changes.
 +     */
 +    static int resolveWindowRedrawEinkUpdateMode() {
 +        return EINK_POLICY_VALID | EINK_POLICY_SYSTEM_DEFAULT
-+                | EINK_DEFAULT_FIRST_DRAW_MODE;
++                | EINK_DEFAULT_UPDATE_MODE;
 +    }
 +
 +    static int consumeFirstDrawEinkUpdateMode() {
@@ -926,7 +1143,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
 +            return EINK_POLICY_VALID | requested;
 +        }
 +        return EINK_POLICY_VALID | EINK_POLICY_SYSTEM_DEFAULT
-+                | EINK_DEFAULT_FIRST_DRAW_MODE;
++                | EINK_DEFAULT_UPDATE_MODE;
 +    }
 +
 +    static int mergeEinkUpdateModes(int current, int incoming) {
@@ -978,7 +1195,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
      /**
       * Do not invalidate views which are not visible and which are not running an animation. They
       * will not get drawn and they should not set dirty flags as if they will be drawn
-@@ -15385,7 +15799,33 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -15385,7 +15797,33 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       * {@code dirty}.
       *
       * @param dirty the rectangle representing the bounds of the dirty region
@@ -1012,7 +1229,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
      public void invalidate(Rect dirty) {
          final int scrollX = mScrollX;
          final int scrollY = mScrollY;
-@@ -15444,8 +15884,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -15444,8 +15882,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
  
      void invalidateInternal(int l, int t, int r, int b, boolean invalidateCache,
              boolean fullInvalidate) {
@@ -1028,7 +1245,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
              return;
          }
  
-@@ -15453,6 +15899,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -15453,6 +15897,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
              return;
          }
  
@@ -1038,7 +1255,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
          if ((mPrivateFlags & (PFLAG_DRAWN | PFLAG_HAS_BOUNDS)) == (PFLAG_DRAWN | PFLAG_HAS_BOUNDS)
                  || (invalidateCache && (mPrivateFlags & PFLAG_DRAWING_CACHE_VALID) == PFLAG_DRAWING_CACHE_VALID)
                  || (mPrivateFlags & PFLAG_INVALIDATED) != PFLAG_INVALIDATED
-@@ -15475,7 +15924,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -15475,7 +15922,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
              if (p != null && ai != null && l < r && t < b) {
                  final Rect damage = ai.mTmpInvalRect;
                  damage.set(l, t, r, b);
@@ -1056,7 +1273,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
              }
  
              // Damage the entire projection receiver, if necessary.
-@@ -15839,7 +16297,66 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -15839,7 +16295,66 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       *
       * @see #invalidate()
       * @see #postInvalidateDelayed(long)
@@ -1123,7 +1340,7 @@ index 47e8b58e8e327d47178b941f5b2bf364aa992df8..d5bc6a6b523f2a61578d24b2431c4e97
      public void postInvalidate() {
          postInvalidateDelayed(0);
      }
-@@ -25103,6 +25620,23 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -25103,6 +25618,23 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
              boolean performHapticFeedback(int effectId, boolean always);
          }
  
@@ -1359,7 +1576,7 @@ index 7ace841d270c8b637d3ba784a442f45126850496..29f50fd56749e896cb5bc9878bda4abc
                  // If accessibility focus moved, always invalidate the root.
                  boolean invalidateRoot = accessibilityFocusDirty || mInvalidateRootRequested;
 diff --git a/core/java/android/widget/AbsListView.java b/core/java/android/widget/AbsListView.java
-index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a9f614c83 100644
+index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..0ffe40e020e5e27cf8b03d5451e537a7c69e9d28 100644
 --- a/core/java/android/widget/AbsListView.java
 +++ b/core/java/android/widget/AbsListView.java
 @@ -20,6 +20,7 @@ import android.annotation.ColorInt;
@@ -1431,7 +1648,20 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mScrollingCacheEnabled && !enabled) {
              clearScrollingCache();
          }
-@@ -4093,7 +4108,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -2751,6 +2766,12 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+     }
+ 
+     private void drawSelector(Canvas canvas) {
++        // A custom selector may be a plain ColorDrawable rather than a state
++        // list. Suppress its temporary touch highlight too, without changing
++        // selection, click/long-click dispatch or keyboard-focus feedback.
++        if (RIDI_EINK_SCROLL && isInTouchMode()) {
++            return;
++        }
+         if (!mSelectorRect.isEmpty()) {
+             final Drawable selector = mSelector;
+             selector.setBounds(mSelectorRect);
+@@ -4093,7 +4114,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
                                      firstChildTop == contentTop - mOverscrollDistance) ||
                                (mFirstPosition + childCount == mItemCount &&
                                      lastChildBottom == contentBottom + mOverscrollDistance))) {
@@ -1440,7 +1670,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
                              if (mFlingRunnable == null) {
                                  mFlingRunnable = new FlingRunnable();
                              }
-@@ -4113,7 +4128,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4113,7 +4134,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
                          if (mPositionScroller != null) {
                              mPositionScroller.stop();
                          }
@@ -1450,7 +1680,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
                              dispatchNestedFling(0, -initialVelocity, false);
                          }
                      }
-@@ -4260,6 +4276,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4260,6 +4282,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
       *                  content, not velocity of a touch that initiated the fling.
       */
      public void fling(int velocityY) {
@@ -1460,7 +1690,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mFlingRunnable == null) {
              mFlingRunnable = new FlingRunnable();
          }
-@@ -4297,6 +4316,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4297,6 +4322,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
  
      @Override
      public boolean onNestedFling(View target, float velocityX, float velocityY, boolean consumed) {
@@ -1470,7 +1700,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          final int childCount = getChildCount();
          if (!consumed && childCount > 0 && canScrollList((int) velocityY) &&
                  Math.abs(velocityY) > mMinimumVelocity) {
-@@ -4877,6 +4899,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4877,6 +4905,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
       * @param position Scroll to this adapter position.
       */
      public void smoothScrollToPosition(int position) {
@@ -1481,7 +1711,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mPositionScroller == null) {
              mPositionScroller = createPositionScroller();
          }
-@@ -4896,6 +4922,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4896,6 +4928,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
       * @param duration Number of milliseconds to use for the scroll
       */
      public void smoothScrollToPositionFromTop(int position, int offset, int duration) {
@@ -1492,7 +1722,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mPositionScroller == null) {
              mPositionScroller = createPositionScroller();
          }
-@@ -4914,6 +4944,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4914,6 +4950,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
       *               of the view when scrolling is finished
       */
      public void smoothScrollToPositionFromTop(int position, int offset) {
@@ -1503,7 +1733,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mPositionScroller == null) {
              mPositionScroller = createPositionScroller();
          }
-@@ -4931,6 +4965,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4931,6 +4971,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
       *          position out of view.
       */
      public void smoothScrollToPosition(int position, int boundPosition) {
@@ -1514,7 +1744,7 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mPositionScroller == null) {
              mPositionScroller = createPositionScroller();
          }
-@@ -4948,6 +4986,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
+@@ -4948,6 +4992,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
  
      void smoothScrollBy(int distance, int duration, boolean linear,
              boolean suppressEndFlingStateChangeCall) {
@@ -1525,6 +1755,27 @@ index 5476ab216f2f5709c79fe65c8b63e4d70d08b179..2815da374733393e64a90c8d927f299a
          if (mFlingRunnable == null) {
              mFlingRunnable = new FlingRunnable();
          }
+diff --git a/core/java/android/widget/Editor.java b/core/java/android/widget/Editor.java
+index 6374aa26a200e922cf58c1e45b82aed8321daff8..6702dd9043f2ce946c57b186ab289e0a30530c19 100644
+--- a/core/java/android/widget/Editor.java
++++ b/core/java/android/widget/Editor.java
+@@ -139,6 +139,8 @@ public class Editor {
+     private static final boolean DEBUG_UNDO = false;
+ 
+     static final int BLINK = 500;
++    static final boolean EINK_DISPLAY = android.os.SystemProperties.getBoolean(
++            "ro.ridi.eink_mode", false);
+     private static final int DRAG_SHADOW_MAX_TEXT_LENGTH = 20;
+     private static final float LINE_SLOP_MULTIPLIER_FOR_HANDLEVIEWS = 0.5f;
+     private static final int UNSET_X_VALUE = -1;
+@@ -2387,6 +2389,7 @@ public class Editor {
+      * @return True when the TextView isFocused and has a valid zero-length selection (cursor).
+      */
+     private boolean shouldBlink() {
++        if (EINK_DISPLAY) return false;
+         if (!isCursorVisible() || !mTextView.isFocused()) return false;
+ 
+         final int start = mTextView.getSelectionStart();
 diff --git a/core/java/android/widget/HorizontalScrollView.java b/core/java/android/widget/HorizontalScrollView.java
 index 0bf246042e00628fd969ae9e984a1e3ec0b4065f..0c06293cb509228e6f0c866ae749ff180741521e 100644
 --- a/core/java/android/widget/HorizontalScrollView.java
@@ -1800,8 +2051,46 @@ index 357c9c36936bdf99c674e71034ad47946738926f..39a9f740e03298658243faa31d4e30c8
          // Continue a scroll or fling in progress
          if (mFlywheel && !mFinished) {
              float oldVel = getCurrVelocity();
+diff --git a/core/java/android/widget/Switch.java b/core/java/android/widget/Switch.java
+index 40253a1871771b8d51875990aaa6f3461a24b746..bba788d357bd6a4e1fc20aa63513eeccb0a1ffd5 100644
+--- a/core/java/android/widget/Switch.java
++++ b/core/java/android/widget/Switch.java
+@@ -82,6 +82,8 @@ import com.android.internal.R;
+  */
+ public class Switch extends CompoundButton {
+     private static final int THUMB_ANIMATION_DURATION = 250;
++    private static final boolean RIDI_EINK_STATE =
++            android.os.SystemProperties.getBoolean("ro.ridi.eink_mode", false);
+ 
+     private static final int TOUCH_MODE_IDLE = 0;
+     private static final int TOUCH_MODE_DOWN = 1;
+@@ -1078,7 +1080,7 @@ public class Switch extends CompoundButton {
+         // recursively with a different value, so load the REAL value...
+         checked = isChecked();
+ 
+-        if (isAttachedToWindow() && isLaidOut()) {
++        if (!RIDI_EINK_STATE && isAttachedToWindow() && isLaidOut()) {
+             animateThumbToCheckedState(checked);
+         } else {
+             // Immediately move the thumb to the new position.
+diff --git a/core/java/android/widget/TextView.java b/core/java/android/widget/TextView.java
+index 9a924890fcd7e9ebeef88c03a5ddef73dbb50561..6becc5b2c6936f81f7c3fcc01fc49841d1529288 100644
+--- a/core/java/android/widget/TextView.java
++++ b/core/java/android/widget/TextView.java
+@@ -6684,8 +6684,9 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
+         if (mMovement != null && (isFocused() || isPressed()) && selStart >= 0) {
+             if (selStart == selEnd) {
+                 if (mEditor != null && mEditor.isCursorVisible()
+-                        && (SystemClock.uptimeMillis() - mEditor.mShowCursor)
+-                        % (2 * Editor.BLINK) < Editor.BLINK) {
++                        && (Editor.EINK_DISPLAY ||
++                            (SystemClock.uptimeMillis() - mEditor.mShowCursor)
++                            % (2 * Editor.BLINK) < Editor.BLINK)) {
+                     if (mHighlightPathBogus) {
+                         if (mHighlightPath == null) mHighlightPath = new Path();
+                         mHighlightPath.reset();
 diff --git a/core/java/com/android/internal/app/ResolverActivity.java b/core/java/com/android/internal/app/ResolverActivity.java
-index 5c1bafdbca3f96a6325f0a43a3bb41ad1bdf94bb..864e03026d8b81b57735c143f96b647325a4284f 100644
+index 5c1bafdbca3f96a6325f0a43a3bb41ad1bdf94bb..7823fef2e1cf44a8019f554de65d71f6645454e8 100644
 --- a/core/java/com/android/internal/app/ResolverActivity.java
 +++ b/core/java/com/android/internal/app/ResolverActivity.java
 @@ -55,6 +55,7 @@ import android.util.Slog;
@@ -1881,6 +2170,22 @@ index 5c1bafdbca3f96a6325f0a43a3bb41ad1bdf94bb..864e03026d8b81b57735c143f96b6473
      private boolean useLayoutWithDefault() {
          return mSupportsAlwaysUseOption && mAdapter.hasFilteredItem();
      }
+@@ -1069,8 +1103,14 @@ public class ResolverActivity extends Activity {
+ 
+             final Intent intent = new Intent(pOrigIntent != null ? pOrigIntent :
+                     getReplacementIntent(pri.activityInfo, getTargetIntent()));
++            // RIDI E70Q10: Files hands local books over as file:// so readers open
++            // the original. On a cold start Moon+ Reader ignores a file:// VIEW
++            // that carries PREVIOUS_IS_TOP (it opens its library instead), so
++            // keep that flag only for other data.
++            final boolean fileData = intent.getData() != null
++                    && "file".equals(intent.getData().getScheme());
+             intent.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT
+-                    | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP);
++                    | (fileData ? 0 : Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP));
+             final ActivityInfo ai = mResolveInfo.activityInfo;
+             intent.setComponent(new ComponentName(ai.applicationInfo.packageName, ai.name));
+ 
 diff --git a/core/java/com/android/internal/app/ShutdownActivity.java b/core/java/com/android/internal/app/ShutdownActivity.java
 index 745d28f367a38b68ae6c35b4b5709cccff676ca9..e8b7a2741b7ec3d4332e3bc967c31fe6b67c172a 100644
 --- a/core/java/com/android/internal/app/ShutdownActivity.java
@@ -1936,6 +2241,83 @@ index 544afd993b37499ef4e860a76db8f08f4ce6cd27..bef91556244fd80319dc921c5d26dfd0
                  params.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
              }
              if (!haveDimAmount()) {
+diff --git a/core/jni/android/graphics/Bitmap.cpp b/core/jni/android/graphics/Bitmap.cpp
+index b03c346faa8d2c17934905ac26271ea92124c1f9..5892e3112433c3c19d2f604a98648d1f42770f1d 100755
+--- a/core/jni/android/graphics/Bitmap.cpp
++++ b/core/jni/android/graphics/Bitmap.cpp
+@@ -848,14 +848,25 @@ static bool bitmapCopyTo(SkBitmap* dst, SkColorType dstCT, const SkBitmap& src,
+ 
+ static jobject Bitmap_copy(JNIEnv* env, jobject, jlong srcHandle,
+                            jint dstConfigHandle, jboolean isMutable) {
++    auto* source = reinterpret_cast<BitmapWrapper*>(srcHandle);
++    if (Bitmap::shouldUseSoftwareBitmaps() && source->isHardware()) {
++        // An imported GPU-only buffer has no CPU pixels. getSkBitmap() would
++        // start GL readback; copy() is allowed to fail, so return null instead.
++        return NULL;
++    }
+     SkBitmap src;
+-    reinterpret_cast<BitmapWrapper*>(srcHandle)->getSkBitmap(&src);
++    source->getSkBitmap(&src);
+     if (dstConfigHandle == GraphicsJNI::hardwareLegacyBitmapConfig()) {
+         sk_sp<Bitmap> bitmap(Bitmap::allocateHardwareBitmap(src));
+         if (!bitmap.get()) {
+             return NULL;
+         }
+-        return createBitmap(env, bitmap.release(), getPremulBitmapCreateFlags(isMutable));
++        int flags = getPremulBitmapCreateFlags(isMutable);
++        if (Bitmap::shouldUseSoftwareBitmaps()
++                && bitmap->info().alphaType() == kUnpremul_SkAlphaType) {
++            flags &= ~kBitmapCreateFlag_Premultiplied;
++        }
++        return createBitmap(env, bitmap.release(), flags);
+     }
+ 
+     SkColorType dstCT = GraphicsJNI::legacyBitmapConfigToColorType(dstConfigHandle);
+diff --git a/core/jni/android/graphics/BitmapFactory.cpp b/core/jni/android/graphics/BitmapFactory.cpp
+index 5a25d5e06f07f992559512f86995070f8ab18863..aa3b729aa50ff15b9c4e8e7a80689407bd761f9e 100644
+--- a/core/jni/android/graphics/BitmapFactory.cpp
++++ b/core/jni/android/graphics/BitmapFactory.cpp
+@@ -286,6 +286,11 @@ static jobject doDecode(JNIEnv* env, SkStreamRewindable* stream, jobject padding
+         doThrowIAE(env, "Bitmaps with Config.HARWARE are always immutable");
+         return nullObjectReturn("Cannot create mutable hardware bitmap");
+     }
++    if (isHardware && Bitmap::shouldUseSoftwareBitmaps()) {
++        // Decode directly into the normal software allocator. Resolve before
++        // outConfig/onlyDecodeSize so metadata and returned pixels agree.
++        isHardware = false;
++    }
+ 
+     // Create the codec.
+     NinePatchPeeker peeker;
+diff --git a/core/jni/android/graphics/BitmapRegionDecoder.cpp b/core/jni/android/graphics/BitmapRegionDecoder.cpp
+index 9355cfcdb0d3dab24e8e3026a633b262a4ab0c86..a374de51d4697bd40080972faa0b32c28b631597 100644
+--- a/core/jni/android/graphics/BitmapRegionDecoder.cpp
++++ b/core/jni/android/graphics/BitmapRegionDecoder.cpp
+@@ -155,6 +155,13 @@ static jobject nativeDecodeRegion(JNIEnv* env, jobject, jlong brdHandle, jint in
+         env->SetObjectField(options, gOptions_outColorSpaceFieldID, 0);
+     }
+ 
++    const bool softwareHardware = isHardware && android::Bitmap::shouldUseSoftwareBitmaps();
++    if (softwareHardware) {
++        // Use the existing software region allocator, including clipping and
++        // inBitmap behavior; outConfig must describe the software result.
++        isHardware = false;
++    }
++
+     SkBitmapRegionDecoder* brd = reinterpret_cast<SkBitmapRegionDecoder*>(brdHandle);
+ 
+     SkColorType decodeColorType = brd->computeOutputColorType(colorType);
+@@ -222,6 +229,10 @@ static jobject nativeDecodeRegion(JNIEnv* env, jobject, jlong brdHandle, jint in
+         return javaBitmap;
+     }
+ 
++    if (softwareHardware) {
++        bitmap.setImmutable();
++    }
++
+     int bitmapCreateFlags = 0;
+     if (!requireUnpremul) {
+         bitmapCreateFlags |= android::bitmap::kBitmapCreateFlag_Premultiplied;
 diff --git a/core/jni/android_view_Surface.cpp b/core/jni/android_view_Surface.cpp
 index 494e266dabcd1eb8ae403800909c3c8fa3911311..342def03c78362dad4a67b6165575215e08a7441 100644
 --- a/core/jni/android_view_Surface.cpp
@@ -2301,6 +2683,23 @@ index d714ca830976e044ad436516798a2d72bd710702..60f9f1a0ee169a53e24dbbe12ba026ef
          if (!mRunning) {
              mRunning = true;
              nextFrame();
+diff --git a/graphics/java/android/graphics/drawable/AnimatedStateListDrawable.java b/graphics/java/android/graphics/drawable/AnimatedStateListDrawable.java
+index 3ed6a788b640dd4fa7581bce50fa52f7d304bf73..8584963edf6355531620bf81dc732f6e9c446ed5 100644
+--- a/graphics/java/android/graphics/drawable/AnimatedStateListDrawable.java
++++ b/graphics/java/android/graphics/drawable/AnimatedStateListDrawable.java
+@@ -143,7 +143,11 @@ public class AnimatedStateListDrawable extends StateListDrawable {
+         // valid transition to it or jump directly there.
+         final int targetIndex = mState.indexOfKeyframe(stateSet);
+         boolean changed = targetIndex != getCurrentIndex()
+-                && (selectTransition(targetIndex) || selectDrawable(targetIndex));
++                && ((!RIDI_EINK_STATE && selectTransition(targetIndex))
++                        || selectDrawable(targetIndex));
++        if (RIDI_EINK_STATE) {
++            jumpToCurrentState();
++        }
+ 
+         // We need to propagate the state change to the current drawable, but
+         // we can't call StateListDrawable.onStateChange() without changing the
 diff --git a/graphics/java/android/graphics/drawable/AnimatedVectorDrawable.java b/graphics/java/android/graphics/drawable/AnimatedVectorDrawable.java
 index 90d6ab867fe15818eb3d59589745ec37f7347085..c537740dd495b055120eda55c0b2b7301073e80f 100644
 --- a/graphics/java/android/graphics/drawable/AnimatedVectorDrawable.java
@@ -2324,7 +2723,7 @@ index 90d6ab867fe15818eb3d59589745ec37f7347085..c537740dd495b055120eda55c0b2b730
          if (DBG_ANIMATION_VECTOR_DRAWABLE) {
              Log.w(LOGTAG, "calling start on AVD: " +
 diff --git a/graphics/java/android/graphics/drawable/AnimationDrawable.java b/graphics/java/android/graphics/drawable/AnimationDrawable.java
-index 0fd1741610ec7836327b72fb8896290aee012ccf..384a0a4854fb060d203dc0cc4e8416f62bf65981 100644
+index 0fd1741610ec7836327b72fb8896290aee012ccf..f16eb63e54d88923e1d1376971566f632965f530 100644
 --- a/graphics/java/android/graphics/drawable/AnimationDrawable.java
 +++ b/graphics/java/android/graphics/drawable/AnimationDrawable.java
 @@ -28,6 +28,7 @@ import android.content.res.Resources;
@@ -2335,18 +2734,35 @@ index 0fd1741610ec7836327b72fb8896290aee012ccf..384a0a4854fb060d203dc0cc4e8416f6
  import android.util.AttributeSet;
  
  /**
-@@ -150,6 +151,10 @@ public class AnimationDrawable extends DrawableContainer implements Runnable, An
+@@ -148,8 +149,27 @@ public class AnimationDrawable extends DrawableContainer implements Runnable, An
+      * @see #isRunning()
+      * @see #stop()
       */
++    /** E Ink keeps frame animations whose every frame lasts at least this long,
++     *  such as the stock three-dot loader (500 ms per frame). */
++    private static final int EINK_MIN_FRAME_MS = 400;
++
++    private boolean isSlowEnoughForEink() {
++        final int frames = mAnimationState.getChildCount();
++        if (frames < 2) return false;
++        for (int i = 0; i < frames; i++) {
++            if (mAnimationState.mDurations[i] < EINK_MIN_FRAME_MS) return false;
++        }
++        return true;
++    }
++
      @Override
      public void start() {
-+        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
++                && !isSlowEnoughForEink()) {
++            // Fast frame animations only cause E Ink refresh storms: hold frame 0.
 +            setFrame(0, false, false);
 +            return;
 +        }
          mAnimating = true;
  
          if (!isRunning()) {
-@@ -441,4 +446,3 @@ public class AnimationDrawable extends DrawableContainer implements Runnable, An
+@@ -441,4 +461,3 @@ public class AnimationDrawable extends DrawableContainer implements Runnable, An
          }
      }
  }
@@ -2374,6 +2790,128 @@ index 8f314c9c36aa0c5e4475948b23d4d770727b1b7a..077aff754b2e2b81144340c8befc8ab5
  
          boolean enabled = false;
          boolean pressed = false;
+diff --git a/graphics/java/android/graphics/drawable/StateListDrawable.java b/graphics/java/android/graphics/drawable/StateListDrawable.java
+index c98f1608c665bc4ae6844c80ade826c4f5bf135d..f6411db639a8ee4200d30c6f02da600282d9147c 100644
+--- a/graphics/java/android/graphics/drawable/StateListDrawable.java
++++ b/graphics/java/android/graphics/drawable/StateListDrawable.java
+@@ -59,6 +59,8 @@ import android.util.StateSet;
+  * @attr ref android.R.styleable#DrawableStates_state_pressed
+  */
+ public class StateListDrawable extends DrawableContainer {
++    static final boolean RIDI_EINK_STATE =
++            android.os.SystemProperties.getBoolean("ro.ridi.eink_mode", false);
+     private static final String TAG = "StateListDrawable";
+ 
+     private static final boolean DEBUG = false;
+@@ -107,7 +109,12 @@ public class StateListDrawable extends DrawableContainer {
+             idx = mStateListState.indexOfStateSet(StateSet.WILD_CARD);
+         }
+ 
+-        return selectDrawable(idx) || changed;
++        final boolean selected = selectDrawable(idx);
++        if (RIDI_EINK_STATE) {
++            // Keep real checked/selected changes, without intermediate fades.
++            jumpToCurrentState();
++        }
++        return selected || changed;
+     }
+ 
+     @Override
+@@ -341,7 +348,7 @@ public class StateListDrawable extends DrawableContainer {
+             final int[][] stateSets = mStateSets;
+             final int N = getChildCount();
+             for (int i = 0; i < N; i++) {
+-                if (StateSet.stateSetMatches(stateSets[i], stateSet)) {
++                if (StateSet.stateSetMatchesForDrawable(stateSets[i], stateSet)) {
+                     return i;
+                 }
+             }
+diff --git a/libs/hwui/hwui/Bitmap.cpp b/libs/hwui/hwui/Bitmap.cpp
+index 6dde005c2fc42f7474db0aa36f38714bf7b815bc..c5bcac823ad8464d01310584b622e5e5d1fb36a1 100644
+--- a/libs/hwui/hwui/Bitmap.cpp
++++ b/libs/hwui/hwui/Bitmap.cpp
+@@ -22,9 +22,11 @@
+ #include "utils/Color.h"
+ 
+ #include <sys/mman.h>
++#include <cstring>
+ 
+ #include <log/log.h>
+ #include <cutils/ashmem.h>
++#include <cutils/properties.h>
+ 
+ #include <private/gui/ComposerService.h>
+ #include <binder/IServiceManager.h>
+@@ -85,7 +87,56 @@ static sk_sp<Bitmap> allocateHeapBitmap(size_t size, const SkImageInfo& info, si
+     return sk_sp<Bitmap>(new Bitmap(addr, size, info, rowBytes, std::move(ctable)));
+ }
+ 
++bool Bitmap::shouldUseSoftwareBitmaps() {
++    // Read-only per-product capability, fixed before zygote starts. Do not
++    // probe EGL or create a RenderThread to discover that ES2 is unavailable.
++    static const bool softwareOnly = property_get_bool("ro.ridi.software_bitmaps", false);
++    return softwareOnly;
++}
++
+ sk_sp<Bitmap> Bitmap::allocateHardwareBitmap(SkBitmap& bitmap) {
++    if (shouldUseSoftwareBitmaps()) {
++        // Decode entry points bypass this copy and allocate software pixels
++        // directly. This is the common fallback for Bitmap.copy(HARDWARE) and
++        // other callers already holding CPU pixels. Never attempt GPU readback.
++        SkPixmap source;
++        if (!bitmap.peekPixels(&source)) {
++            return nullptr;
++        }
++        const SkColorType colorType = source.colorType() == kRGBA_F16_SkColorType
++                ? kRGBA_F16_SkColorType : kN32_SkColorType;
++        SkBitmap software;
++        if (!software.setInfo(source.info().makeColorType(colorType))) {
++            return nullptr;
++        }
++        // The checked allocator handles row-size/total-size overflow without
++        // the fatal oversized-info path of allocateHeapBitmap(info).
++        auto storage = allocateHeapBitmap(&software, nullptr);
++        if (!storage) {
++            return nullptr;
++        }
++        if (source.colorType() == colorType) {
++            // Same-format pixels need no color conversion. Copy only visible
++            // bytes per row: retain exact premultiplied/F16 values and color
++            // space, without importing source padding or reinterpreting it.
++            const size_t rowBytes = software.info().minRowBytes();
++            if (source.rowBytes() < rowBytes) {
++                return nullptr;
++            }
++            const auto* src = static_cast<const uint8_t*>(source.addr());
++            auto* dst = static_cast<uint8_t*>(software.getPixels());
++            for (int y = 0; y < source.height(); y++) {
++                std::memcpy(dst + y * software.rowBytes(), src + y * source.rowBytes(), rowBytes);
++            }
++        } else if (!bitmap.readPixels(software.info(), software.getPixels(),
++                software.rowBytes(), 0, 0)) {
++            return nullptr;
++        }
++        // Preserve the hardware request's immutable contract, but expose the
++        // actual N32/F16 software format through getConfig(), never HARDWARE.
++        storage->setImmutable();
++        return storage;
++    }
+     return uirenderer::renderthread::RenderProxy::allocateHardwareBitmap(bitmap);
+ }
+ 
+diff --git a/libs/hwui/hwui/Bitmap.h b/libs/hwui/hwui/Bitmap.h
+index 3642406709f9fe5d4f883da39c4a42ec528fb04e..f16884df416782d57d33ab3da2537f4f92915804 100644
+--- a/libs/hwui/hwui/Bitmap.h
++++ b/libs/hwui/hwui/Bitmap.h
+@@ -49,6 +49,8 @@ public:
+     static sk_sp<Bitmap> allocateHeapBitmap(SkBitmap* bitmap, sk_sp<SkColorTable> ctable);
+     static sk_sp<Bitmap> allocateHeapBitmap(const SkImageInfo& info);
+ 
++    // Product capability, independent of a particular View's renderer.
++    static bool shouldUseSoftwareBitmaps();
+     static sk_sp<Bitmap> allocateHardwareBitmap(SkBitmap& bitmap);
+ 
+     static sk_sp<Bitmap> allocateAshmemBitmap(SkBitmap* bitmap, sk_sp<SkColorTable> ctable);
 diff --git a/packages/SettingsProvider/res/values/defaults.xml b/packages/SettingsProvider/res/values/defaults.xml
 index e9dadc5fbf102bc689c8edcc3c86b280d88e62d9..f32ad484c4651ecb453b9997e8f926275a4acd66 100644
 --- a/packages/SettingsProvider/res/values/defaults.xml
@@ -8440,6 +8978,24 @@ index 83bd9ebded9576719ba6d88149c27487bb7b2128..abd049e3eb9314fe1947e9e26478b1bb
              if (level < mLowBatteryWarningLevel) {
                  if (status == BatteryManager.BATTERY_STATUS_CHARGING) {
                      // Solid red when battery is charging
+diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
+index 383cc8b3170da361dc62c8f51cc065509d40b086..b28fa18a7503eefa9ffb842e4d31e90ba3f84be2 100644
+--- a/services/core/java/com/android/server/StorageManagerService.java
++++ b/services/core/java/com/android/server/StorageManagerService.java
+@@ -1316,6 +1316,13 @@ class StorageManagerService extends IStorageManager.Stub
+             // public API requirement of being in a stable location.
+             if (vol.disk.isAdoptable()) {
+                 vol.mountFlags |= VolumeInfo.MOUNT_FLAG_VISIBLE;
++            } else if (vol.disk.isSd()) {
++                // E70Q10: backport of the Android 9 rule. The removable microSD
++                // is not adoptable here (no encryptable=userdata in the fstab
++                // entry), so without this vold mounts it only at
++                // /mnt/media_rw/<uuid> and never creates the /storage/<uuid>
++                // sdcardfs views that third-party readers need.
++                vol.mountFlags |= VolumeInfo.MOUNT_FLAG_VISIBLE;
+             }
+ 
+             vol.mountUserId = mCurrentUserId;
 diff --git a/services/core/java/com/android/server/am/ActivityRecord.java b/services/core/java/com/android/server/am/ActivityRecord.java
 index a3ad971ba8aa8b2eb68f521633f540ec219f4201..92bdf5833069d88ac7dfea4c6f5ffe41b837a014 100644
 --- a/services/core/java/com/android/server/am/ActivityRecord.java
@@ -8724,8 +9280,37 @@ index a2fea493b15fc5b48ea8caa37d043d31170c6d9f..aaa569c5f833dcf1cb4c0f16d5a14fe6
          if (info.targetSdkVersion < Build.VERSION_CODES.O) {
              return false;
          }
+diff --git a/services/core/java/com/android/server/policy/GlobalActions.java b/services/core/java/com/android/server/policy/GlobalActions.java
+index 342ec4b79fed44b979ff90043aa093d004d4ba7e..e0a472e020b6079e7f095a257ff1236d8b0f2a79 100644
+--- a/services/core/java/com/android/server/policy/GlobalActions.java
++++ b/services/core/java/com/android/server/policy/GlobalActions.java
+@@ -60,10 +60,23 @@ class GlobalActions implements GlobalActionsListener {
+         if (DEBUG) Slog.d(TAG, "showDialog " + keyguardShowing + " " + deviceProvisioned);
+         mKeyguardShowing = keyguardShowing;
+         mDeviceProvisioned = deviceProvisioned;
++        if (mContext.getResources().getBoolean(
++                com.android.internal.R.bool.config_ridiStockShutdownConfirmation)) {
++            // The reader's only global action is power off. Open the RIDI confirmation
++            // directly: going through SysUI raced the 5 s legacy fallback below (SysUI
++            // acknowledged before the timeout was posted), so the stock one-item menu
++            // appeared behind the confirmation.
++            mHandler.removeCallbacks(mShowTimeout);
++            mShowing = false;
++            mWindowManagerFuncs.shutdown(true /* confirm */);
++            return;
++        }
+         mShowing = true;
+         if (mStatusBarConnected) {
+-            mStatusBarInternal.showGlobalActions();
++            // Post the fallback before asking SysUI, so an immediate
++            // onGlobalActionsShown() can always cancel it.
+             mHandler.postDelayed(mShowTimeout, 5000);
++            mStatusBarInternal.showGlobalActions();
+         } else {
+             // SysUI isn't alive, show legacy menu.
+             ensureLegacyCreated();
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2abd188ab 100644
+index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f145110c1c5 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -168,6 +168,7 @@ import android.os.IDeviceIdleController;
@@ -8745,12 +9330,13 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
  
      /**
       * Keyguard stuff
-@@ -770,6 +773,60 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -770,6 +773,61 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private boolean mAccessibilityTvKey1Pressed;
      private boolean mAccessibilityTvKey2Pressed;
      private boolean mAccessibilityTvScheduled;
 +    private volatile boolean mRidiPageRefreshEnabled = false;
 +    private boolean mRidiNavAlwaysVisible;
++    private RidiWifiSleepController mRidiWifiSleepController;
 +    private boolean mRidiQuickKeyLongPressed;
 +    private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
 +
@@ -8806,7 +9392,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
  
      /* The number of steps between min and max brightness */
      private static final int BRIGHTNESS_STEPS = 10;
-@@ -970,6 +1027,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -970,6 +1028,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.Global.getUriFor(
                      Settings.Global.POLICY_CONTROL), false, this,
                      UserHandle.USER_ALL);
@@ -8819,7 +9405,17 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
              updateSettings();
          }
  
-@@ -2270,7 +2333,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1904,6 +1968,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+ 
+         mPowerManager = (PowerManager)context.getSystemService(Context.POWER_SERVICE);
++        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            mRidiWifiSleepController = new RidiWifiSleepController(context);
++        }
+         mBroadcastWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mBroadcastWakeLock");
+         mPowerKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+@@ -2270,7 +2337,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void updateSettings() {
          ContentResolver resolver = mContext.getContentResolver();
          boolean updateRotation = false;
@@ -8837,7 +9433,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
              mEndcallBehavior = Settings.System.getIntForUser(resolver,
                      Settings.System.END_BUTTON_BEHAVIOR,
                      Settings.System.END_BUTTON_BEHAVIOR_DEFAULT,
-@@ -2337,7 +2410,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2337,7 +2414,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
              PolicyControl.reloadFromSetting(mContext);
          }
@@ -8849,7 +9445,16 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
              updateRotation(true);
          }
      }
-@@ -3090,6 +3166,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2352,7 +2432,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+     private boolean shouldEnableWakeGestureLp() {
+         return mWakeGestureEnabledSetting && !mAwake
+-                && (!mLidControlsSleep || mLidState != LID_CLOSED)
++                && (!lidControlsSleep() || mLidState != LID_CLOSED)
+                 && mWakeGestureListener.isSupported();
+     }
+ 
+@@ -3090,6 +3170,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  return R.anim.dock_top_enter;
              }
          } else if (win == mNavigationBar) {
@@ -8861,7 +9466,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
              if (win.getAttrs().windowAnimations != 0) {
                  return 0;
              }
-@@ -3310,6 +3391,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3310,6 +3395,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
          final boolean canceled = event.isCanceled();
  
@@ -8898,7 +9503,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          if (DEBUG_INPUT) {
              Log.d(TAG, "interceptKeyTi keyCode=" + keyCode + " down=" + down + " repeatCount="
                      + repeatCount + " keyguardOn=" + keyguardOn + " mHomePressed=" + mHomePressed
-@@ -3814,6 +3925,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3814,6 +3929,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          return 0;
      }
  
@@ -8917,7 +9522,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
      /**
       * TV only: recognizes a remote control gesture for capturing a bug report.
       */
-@@ -4063,6 +4186,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4063,6 +4190,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void preloadRecentApps() {
@@ -8927,7 +9532,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          mPreloadedRecentApps = true;
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -4081,6 +4207,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4081,6 +4211,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void toggleRecentApps() {
@@ -8937,7 +9542,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          mPreloadedRecentApps = false; // preloading no longer needs to be canceled
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -4095,6 +4224,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4095,6 +4228,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void showRecentApps(boolean triggeredFromAltTab, boolean fromHome) {
@@ -8947,7 +9552,26 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          mPreloadedRecentApps = false; // preloading no longer needs to be canceled
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -5920,6 +6052,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5685,12 +5821,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+         mLidState = newLidState;
+         applyLidSwitchState();
++        // Keep the physical state current even when cover actions are disabled.
++        // In particular, an ignored OPEN must not wake the reader.
++        if (!isLidSwitchEnabled()) {
++            return;
++        }
+         updateRotation(true);
+ 
+         if (lidOpen) {
+             wakeUp(SystemClock.uptimeMillis(), mAllowTheaterModeWakeFromLidSwitch,
+                     "android.policy:LID");
+-        } else if (!mLidControlsSleep) {
++        } else if (!lidControlsSleep()) {
+             mPowerManager.userActivity(SystemClock.uptimeMillis(), false);
+         }
+     }
+@@ -5920,6 +6061,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
          final boolean isInjected = (policyFlags & WindowManagerPolicy.FLAG_INJECTED) != 0;
  
@@ -8963,8 +9587,20 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          // If screen is off then we treat the case where the keyguard is open but hidden
          // the same as if it were open and in front.
          // This will prevent any keys other than the power button from waking the screen
-@@ -6671,6 +6812,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6651,6 +6801,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         mGoingToSleep = false;
+         mRequestedOrGoingToSleep = false;
+ 
++        if (mRidiWifiSleepController != null) mRidiWifiSleepController.onSleep();
++
+         // We must get this work done here because the power manager will drop
+         // the wake lock and let the system suspend once this function returns.
+         synchronized (mLock) {
+@@ -6669,8 +6821,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     // Called on the PowerManager's Notifier thread.
+     @Override
      public void startedWakingUp() {
++        if (mRidiWifiSleepController != null) mRidiWifiSleepController.onWake();
          EventLog.writeEvent(70000, 1);
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started waking up...");
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
@@ -8975,7 +9611,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
  
          // Since goToSleep performs these functions synchronously, we must
          // do the same here.  We cannot post this work to a handler because
-@@ -7061,6 +7207,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7061,6 +7219,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      @Override
      public int rotationForOrientationLw(int orientation, int lastRotation) {
@@ -9008,7 +9644,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          if (false) {
              Slog.v(TAG, "rotationForOrientationLw(orient="
                          + orientation + ", last=" + lastRotation
-@@ -7390,6 +7562,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7390,6 +7574,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      /** {@inheritDoc} */
      @Override
      public void showBootMessage(final CharSequence msg, final boolean always) {
@@ -9027,6 +9663,39 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..598fd273e04aea8f4fac390a3c7e7fd2
          mHandler.post(new Runnable() {
              @Override public void run() {
                  if (mBootMsgDialog == null) {
+@@ -7562,12 +7758,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         updateRotation(true);
+     }
+ 
++    private boolean isLidSwitchEnabled() {
++        // Stock PAPER PRO uses this persistent property, defaulting to enabled.
++        return !SystemProperties.getBoolean("ro.ridi.eink_mode", false)
++                || SystemProperties.getBoolean("persist.sys.enable_hallsensor", true);
++    }
++
++    private boolean lidControlsSleep() {
++        // Stock's hall policy sleeps independently of config_lidControlsSleep.
++        return SystemProperties.getBoolean("ro.ridi.eink_mode", false)
++                ? isLidSwitchEnabled() : mLidControlsSleep;
++    }
++
+     private void applyLidSwitchState() {
+-        if (mLidState == LID_CLOSED && mLidControlsSleep) {
+-            goToSleep(SystemClock.uptimeMillis(), PowerManager.GO_TO_SLEEP_REASON_LID_SWITCH,
+-                    PowerManager.GO_TO_SLEEP_FLAG_NO_DOZE);
+-        } else if (mLidState == LID_CLOSED && mLidControlsScreenLock) {
+-            mWindowManagerFuncs.lockDeviceNow();
++        if (isLidSwitchEnabled() && mLidState == LID_CLOSED) {
++            if (lidControlsSleep()) {
++                // Use the normal sleep path, including the sleep-image SEND fence.
++                goToSleep(SystemClock.uptimeMillis(), PowerManager.GO_TO_SLEEP_REASON_LID_SWITCH,
++                        PowerManager.GO_TO_SLEEP_FLAG_NO_DOZE);
++            } else if (mLidControlsScreenLock) {
++                mWindowManagerFuncs.lockDeviceNow();
++            }
+         }
+ 
+         synchronized (mLock) {
 diff --git a/services/core/java/com/android/server/policy/PolicyControl.java b/services/core/java/com/android/server/policy/PolicyControl.java
 index dbafc424b7fdedbfe10896cf191b240b7eab0b3e..5ebb382e87144e131c2f6cfec031d2dd9b42a59b 100644
 --- a/services/core/java/com/android/server/policy/PolicyControl.java
@@ -9208,11 +9877,251 @@ index 0000000000000000000000000000000000000000..d38678b364851ef111f4c82ca54b42a4
 +        return 0;
 +    }
 +}
+diff --git a/services/core/java/com/android/server/policy/RidiWifiSleepController.java b/services/core/java/com/android/server/policy/RidiWifiSleepController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..5761e65602007a63c1355f79b394aa817a12778a
+--- /dev/null
++++ b/services/core/java/com/android/server/policy/RidiWifiSleepController.java
+@@ -0,0 +1,124 @@
++package com.android.server.policy;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.net.wifi.WifiManager;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.PowerManager;
++import android.os.Process;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.util.Slog;
++
++/** Optional reader Wi-Fi power policy, isolated from screen drawing and suspend barriers. */
++final class RidiWifiSleepController {
++    private static final String TAG = "RidiWifiSleep";
++    private final Context mContext;
++    private final Object mLock = new Object();
++    private volatile Handler mHandler;
++    private PowerManager.WakeLock mWakeLock;
++    private int mGeneration;
++    private final RidiWifiSleepPolicy mPolicy;
++
++    RidiWifiSleepController(Context context) {
++        mContext = context;
++        mPolicy = new RidiWifiSleepPolicy(new RidiWifiSleepPolicy.Environment() {
++            public boolean enabled() { return optionEnabled(); }
++            public boolean interactive() {
++                return mContext.getSystemService(PowerManager.class).isInteractive();
++            }
++            public boolean airplane() {
++                return Settings.Global.getInt(mContext.getContentResolver(),
++                        Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
++            }
++            public boolean scanAvailable() {
++                return Settings.Global.getInt(mContext.getContentResolver(),
++                        Settings.Global.WIFI_SCAN_ALWAYS_AVAILABLE, 0) != 0;
++            }
++            public boolean setScanAvailable(boolean enabled) {
++                return Settings.Global.putInt(mContext.getContentResolver(),
++                        Settings.Global.WIFI_SCAN_ALWAYS_AVAILABLE, enabled ? 1 : 0);
++            }
++            public int wifiState() {
++                WifiManager wifi = mContext.getSystemService(WifiManager.class);
++                return wifi == null ? WifiManager.WIFI_STATE_UNKNOWN : wifi.getWifiState();
++            }
++            public boolean setWifi(boolean enabled) {
++                WifiManager wifi = mContext.getSystemService(WifiManager.class);
++                return wifi != null && wifi.setWifiEnabled(enabled);
++            }
++            public int restoreMarker() { return pendingRestore(); }
++            public boolean setRestoreMarker(int marker) {
++                return Settings.Global.putInt(mContext.getContentResolver(),
++                        RidiWifiSleepPolicy.RESTORE, marker);
++            }
++        });
++    }
++
++    void onSleep() {
++        if (optionEnabled() || pendingRestore() != 0) enqueue(true);
++    }
++
++    void onWake() {
++        // Include a queued sleep request even if it has not yet saved its marker.
++        if (mHandler != null || pendingRestore() != 0) enqueue(false);
++    }
++
++    private boolean optionEnabled() {
++        // Default ON: the RTL8189FS has no WoWLAN, so an enabled radio is
++        // disassociated and fully re-initialized on every suspend/resume.
++        return Settings.System.getIntForUser(mContext.getContentResolver(),
++                RidiWifiSleepPolicy.SETTING, RidiWifiSleepPolicy.DEFAULT_ENABLED,
++                UserHandle.USER_CURRENT) != 0;
++    }
++
++    private int pendingRestore() {
++        return Settings.Global.getInt(mContext.getContentResolver(), RidiWifiSleepPolicy.RESTORE, 0);
++    }
++
++    private void enqueue(boolean sleep) {
++        synchronized (mLock) {
++            if (mHandler == null) {
++                HandlerThread thread = new HandlerThread(TAG, Process.THREAD_PRIORITY_BACKGROUND);
++                thread.start();
++                mHandler = new Handler(thread.getLooper());
++                mWakeLock = mContext.getSystemService(PowerManager.class)
++                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG);
++                mWakeLock.setReferenceCounted(false);
++                mContext.registerReceiver(new BroadcastReceiver() {
++                    @Override public void onReceive(Context context, Intent intent) {
++                        if (intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE,
++                                WifiManager.WIFI_STATE_UNKNOWN) == WifiManager.WIFI_STATE_DISABLED) {
++                            WifiManager wifi = mContext.getSystemService(WifiManager.class);
++                            if (wifi == null || wifi.getWifiState() != WifiManager.WIFI_STATE_DISABLED) return;
++                            synchronized (mLock) {
++                                if (mWakeLock.isHeld()) mWakeLock.release();
++                            }
++                        }
++                    }
++                }, new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION), null, mHandler);
++            }
++            final int generation = ++mGeneration;
++            // A hard bound prevents an unresponsive driver from blocking suspend indefinitely.
++            mWakeLock.acquire(5000);
++            mHandler.post(() -> {
++                boolean awaitDisabled = false;
++                try {
++                    if (sleep) awaitDisabled = mPolicy.sleep();
++                    else mPolicy.wake();
++                } catch (RuntimeException error) {
++                    Slog.w(TAG, "Wi-Fi sleep policy failed; restore marker retained", error);
++                } finally {
++                    synchronized (mLock) {
++                        if (generation == mGeneration && !awaitDisabled && mWakeLock.isHeld()) {
++                            mWakeLock.release();
++                        }
++                    }
++                }
++            });
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/policy/RidiWifiSleepPolicy.java b/services/core/java/com/android/server/policy/RidiWifiSleepPolicy.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..830bebe28937f3cadfcbd6718c41947cf15bb5d2
+--- /dev/null
++++ b/services/core/java/com/android/server/policy/RidiWifiSleepPolicy.java
+@@ -0,0 +1,64 @@
++package com.android.server.policy;
++
++/** Serialized sleep/wake decisions; no polling or driver waits. */
++final class RidiWifiSleepPolicy {
++    static final String SETTING = "ridi_wifi_off_during_sleep";
++    /** Must match the Settings UI default for "슬립 중 Wi-Fi 끄기". */
++    static final int DEFAULT_ENABLED = 1;
++    static final String RESTORE = "ridi_wifi_sleep_restore";
++    static final int RESTORE_WIFI = 1, RESTORE_SCAN = 2, WAS_AIRPLANE = 4;
++    static final int DISABLING = 0, DISABLED = 1, ENABLING = 2, ENABLED = 3;
++
++    interface Environment {
++        boolean enabled();
++        boolean interactive();
++        boolean airplane();
++        boolean scanAvailable();
++        boolean setScanAvailable(boolean enabled);
++        int wifiState();
++        boolean setWifi(boolean enabled);
++        int restoreMarker();
++        boolean setRestoreMarker(int marker);
++    }
++
++    private final Environment mEnvironment;
++    RidiWifiSleepPolicy(Environment environment) { mEnvironment = environment; }
++
++    /** True only when the controller should briefly await the disabled broadcast. */
++    boolean sleep() {
++        Environment e = mEnvironment;
++        if (!e.enabled() || e.interactive()) return false;
++        if (e.restoreMarker() != 0) return e.wifiState() == DISABLING;
++        int state = e.wifiState();
++        if (state != ENABLED && state != ENABLING) return false;
++        boolean scan = e.scanAvailable();
++        int marker = RESTORE_WIFI | (scan ? RESTORE_SCAN : 0)
++                | (e.airplane() ? WAS_AIRPLANE : 0);
++        // Save before changing either setting, so a system-server restart can recover.
++        if (!e.setRestoreMarker(marker)) return false;
++        if (scan && !e.setScanAvailable(false)) {
++            e.setRestoreMarker(0);
++            return false;
++        }
++        if (e.setWifi(false)) return true;
++        if (!scan || e.setScanAvailable(true)) e.setRestoreMarker(0);
++        return false;
++    }
++
++    void wake() {
++        Environment e = mEnvironment;
++        int marker = e.restoreMarker();
++        if (marker == 0) return;
++        if ((marker & RESTORE_SCAN) != 0 && !e.setScanAvailable(true)) return;
++        // Do not undo airplane mode enabled after the sleep transition.
++        if (e.airplane() && (marker & WAS_AIRPLANE) == 0) {
++            e.setRestoreMarker(0);
++            return;
++        }
++        int state = e.wifiState();
++        if (state == ENABLED || state == ENABLING
++                || ((state == DISABLED || state == DISABLING) && e.setWifi(true))) {
++            e.setRestoreMarker(0);
++        }
++    }
++}
 diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
-index 50f4f24c8d44ccd0c79cff3355f88c5a22d7bfef..5e641f0dc2f1c8171137334aa9298995c5affc58 100644
+index 50f4f24c8d44ccd0c79cff3355f88c5a22d7bfef..f25c7aad99294ab39f831385904dd261783d69c6 100644
 --- a/services/core/java/com/android/server/power/PowerManagerService.java
 +++ b/services/core/java/com/android/server/power/PowerManagerService.java
-@@ -1436,6 +1436,9 @@ public final class PowerManagerService extends SystemService
+@@ -284,6 +284,19 @@ public final class PowerManagerService extends SystemService
+ 
+     // Timestamp of the last time the device was awoken or put to sleep.
+     private long mLastWakeTime;
++
++    // RIDI: a sleep transition whose EPDC barrier failed wakes the device
++    // (WindowManagerService/SystemUI) instead of blanking without SEND. Without
++    // a bound that wake lasts the whole screen-off timeout and, if the failure
++    // persists, repeats all night. Retry the normal sleep path soon instead,
++    // a bounded number of times, only while nobody has touched the device.
++    private static final String RIDI_SLEEP_ABORT_WM =
++            "android.server.wm:RIDI_SLEEP_EPDC_FAILED";
++    private static final String RIDI_SLEEP_ABORT_SYSUI =
++            "com.android.systemui:SLEEP_IMAGE_UNAVAILABLE";
++    private static final int[] RIDI_SLEEP_RETRY_TIMEOUTS_MS = { 15000, 30000, 60000 };
++    private long mRidiSleepAbortWakeTime = -1;
++    private int mRidiSleepAbortCount;
+     private long mLastSleepTime;
+ 
+     // Timestamp of the last call to user activity.
+@@ -1424,6 +1437,19 @@ public final class PowerManagerService extends SystemService
+             }
+ 
+             mLastWakeTime = eventTime;
++            if (RIDI_SLEEP_ABORT_WM.equals(reason) || RIDI_SLEEP_ABORT_SYSUI.equals(reason)) {
++                mRidiSleepAbortCount++;
++                mRidiSleepAbortWakeTime = eventTime;
++                Slog.w(TAG, "RIDI_SLEEP abort wake count=" + mRidiSleepAbortCount
++                        + " reason=" + reason + (mRidiSleepAbortCount
++                                <= RIDI_SLEEP_RETRY_TIMEOUTS_MS.length
++                        ? " retry_timeout_ms="
++                                + RIDI_SLEEP_RETRY_TIMEOUTS_MS[mRidiSleepAbortCount - 1]
++                        : " retries exhausted; normal timeout"));
++            } else {
++                mRidiSleepAbortCount = 0;
++                mRidiSleepAbortWakeTime = -1;
++            }
+             setWakefulnessLocked(WAKEFULNESS_AWAKE, 0);
+ 
+             mNotifier.onWakeUp(reason, reasonUid, opPackageName, opUid);
+@@ -1436,6 +1462,9 @@ public final class PowerManagerService extends SystemService
      }
  
      private void goToSleepInternal(long eventTime, int reason, int flags, int uid) {
@@ -9222,7 +10131,23 @@ index 50f4f24c8d44ccd0c79cff3355f88c5a22d7bfef..5e641f0dc2f1c8171137334aa9298995
          synchronized (mLock) {
              if (goToSleepNoUpdateLocked(eventTime, reason, flags, uid)) {
                  updatePowerStateLocked();
-@@ -2320,6 +2323,11 @@ public final class PowerManagerService extends SystemService
+@@ -2050,6 +2079,15 @@ public final class PowerManagerService extends SystemService
+         if (sleepTimeout >= 0) {
+             timeout = Math.min(timeout, sleepTimeout);
+         }
++        if (mRidiSleepAbortWakeTime >= 0 && mRidiSleepAbortCount > 0
++                && mRidiSleepAbortCount <= RIDI_SLEEP_RETRY_TIMEOUTS_MS.length
++                && mLastUserActivityTime <= mRidiSleepAbortWakeTime
++                && mLastUserActivityTimeNoChangeLights <= mRidiSleepAbortWakeTime) {
++            // Untouched since the aborted sleep: retry through the normal
++            // timeout path, which repeats the full SEND -> blank sequence.
++            timeout = Math.min(timeout,
++                    RIDI_SLEEP_RETRY_TIMEOUTS_MS[mRidiSleepAbortCount - 1]);
++        }
+         return Math.max(timeout, mMinimumScreenOffTimeoutConfig);
+     }
+ 
+@@ -2320,6 +2358,11 @@ public final class PowerManagerService extends SystemService
              if (!mBootCompleted) {
                  // Keep the brightness steady during boot. This requires the
                  // bootloader brightness and the default brightness to be identical.
@@ -9235,7 +10160,7 @@ index 50f4f24c8d44ccd0c79cff3355f88c5a22d7bfef..5e641f0dc2f1c8171137334aa9298995
                  brightnessSetByUser = false;
              } else if (mIsVrModeEnabled) {
 diff --git a/services/core/java/com/android/server/power/ShutdownThread.java b/services/core/java/com/android/server/power/ShutdownThread.java
-index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f2399c39e 100644
+index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..c6e80b9d11e572358b38ad4e04fb3e3fb6fabe33 100644
 --- a/services/core/java/com/android/server/power/ShutdownThread.java
 +++ b/services/core/java/com/android/server/power/ShutdownThread.java
 @@ -28,6 +28,7 @@ import android.bluetooth.BluetoothAdapter;
@@ -9276,7 +10201,19 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
      private ProgressDialog mProgressDialog;
  
      private ShutdownThread() {
-@@ -167,27 +173,64 @@ public final class ShutdownThread extends Thread {
+@@ -163,31 +169,73 @@ public final class ShutdownThread extends Thread {
+         Log.d(TAG, "Notifying thread to start shutdown longPressBehavior=" + longPressBehavior);
+ 
+         if (confirm) {
++            final boolean ridiConfirm = !mReboot && !mRebootSafeMode
++                    && context.getResources().getBoolean(
++                            com.android.internal.R.bool.config_ridiStockShutdownConfirmation);
++            if (ridiConfirm && sConfirmDialog != null && sConfirmDialog.isShowing()) {
++                // A repeated power long-press keeps the open E Ink confirmation
++                // instead of dismissing and redrawing it.
++                return;
++            }
+             final CloseDialogReceiver closer = new CloseDialogReceiver(context);
              if (sConfirmDialog != null) {
                  sConfirmDialog.dismiss();
              }
@@ -9292,9 +10229,6 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
 -                    })
 -                    .setNegativeButton(com.android.internal.R.string.no, null)
 -                    .create();
-+            final boolean ridiConfirm = !mReboot && !mRebootSafeMode
-+                    && context.getResources().getBoolean(
-+                            com.android.internal.R.bool.config_ridiStockShutdownConfirmation);
 +            if (ridiConfirm) {
 +                sConfirmDialog = createRidiShutdownConfirmation(context);
 +            } else {
@@ -9354,7 +10288,7 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
      private static class CloseDialogReceiver extends BroadcastReceiver
              implements DialogInterface.OnDismissListener {
          private Context mContext;
-@@ -249,6 +292,11 @@ public final class ShutdownThread extends Thread {
+@@ -249,6 +297,11 @@ public final class ShutdownThread extends Thread {
      }
  
      private static ProgressDialog showShutdownDialog(Context context) {
@@ -9366,7 +10300,7 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
          // Throw up a system dialog to indicate the device is rebooting / shutting down.
          ProgressDialog pd = new ProgressDialog(context);
  
-@@ -335,6 +383,75 @@ public final class ShutdownThread extends Thread {
+@@ -335,6 +388,75 @@ public final class ShutdownThread extends Thread {
          return false;
      }
  
@@ -9442,7 +10376,7 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
      private static void beginShutdownSequence(Context context) {
          synchronized (sIsStartedGuard) {
              if (sIsStarted) {
-@@ -344,10 +461,17 @@ public final class ShutdownThread extends Thread {
+@@ -344,10 +466,17 @@ public final class ShutdownThread extends Thread {
              sIsStarted = true;
          }
  
@@ -9461,7 +10395,7 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
          // make sure we never fall asleep again
          sInstance.mCpuWakeLock = null;
          try {
-@@ -362,10 +486,15 @@ public final class ShutdownThread extends Thread {
+@@ -362,10 +491,15 @@ public final class ShutdownThread extends Thread {
  
          // also make sure the screen stays on for better user experience
          sInstance.mScreenWakeLock = null;
@@ -9479,7 +10413,7 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
                  sInstance.mScreenWakeLock.setReferenceCounted(false);
                  sInstance.mScreenWakeLock.acquire();
              } catch (SecurityException e) {
-@@ -374,6 +503,10 @@ public final class ShutdownThread extends Thread {
+@@ -374,6 +508,10 @@ public final class ShutdownThread extends Thread {
              }
          }
  
@@ -9490,7 +10424,7 @@ index 0f61171899c4c2547388c864ed6ecbfc6caeaeb3..fcf711ed07a6bf9c6ea6b711e304d13f
          // start the thread that initiates shutdown
          sInstance.mHandler = new Handler() {
          };
-@@ -417,6 +550,8 @@ public final class ShutdownThread extends Thread {
+@@ -417,6 +555,8 @@ public final class ShutdownThread extends Thread {
              SystemProperties.set(REBOOT_SAFEMODE_PROPERTY, "1");
          }
  
@@ -9596,6 +10530,203 @@ index 0c62be6ec1170bc711ece198bc9558c259739acd..eea987989d3d95a0280653a991191c89
          Animation a;
          if (isKeyguardGoingAwayTransit(transit) && enter) {
              a = loadKeyguardExitAnimation(transit);
+diff --git a/services/core/java/com/android/server/wm/RidiAppRefreshController.java b/services/core/java/com/android/server/wm/RidiAppRefreshController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..16aec8b8362eb0c44e1e465d2ef4a7e37b4a45bb
+--- /dev/null
++++ b/services/core/java/com/android/server/wm/RidiAppRefreshController.java
+@@ -0,0 +1,157 @@
++/*
++ * Copyright (C) 2026 E70Q10 Android port
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.server.wm;
++
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.SystemProperties;
++import android.util.Slog;
++import android.view.Display;
++import android.view.WindowManager;
++
++/** One panel cleanup per foreground package change; no timers or frame counters. */
++final class RidiAppRefreshController implements Runnable {
++    private static final String TAG = "RidiAppRefresh";
++    private static final String REFRESH_SEQUENCE = "sys.ridi.epd.full_refresh_seq";
++
++    private final WindowManagerService mService;
++    // All state below is guarded by mWindowMap, including access from mH.
++    private String mLastPackage;
++    private int mLastUid = -1;
++    private AppWindowToken mPendingApp;
++    private int mPendingSequence;
++    private boolean mBaselineAfterSleep;
++
++    RidiAppRefreshController(WindowManagerService service) {
++        mService = service;
++    }
++
++    /** Called after WindowAnimator closes the transaction that shows app surfaces. */
++    void onSurfacesPreparedLocked() {
++        if (!mService.mPowerManager.isInteractive()) {
++            // Wake already has its own explicit cleanup. Do not add a second one.
++            mBaselineAfterSleep = true;
++        }
++        final WindowState main = readyAppWindowLocked();
++        if (main == null) {
++            cancelPendingLocked();
++            return;
++        }
++        if (mLastPackage == null || mBaselineAfterSleep) {
++            rememberAppLocked(main); // Boot and wake cleanup are owned elsewhere.
++            mBaselineAfterSleep = false;
++            cancelPendingLocked();
++            return;
++        }
++        if (isLastAppLocked(main)) {
++            cancelPendingLocked();
++            return;
++        }
++        if (mPendingApp != main.mAppToken) {
++            cancelPendingLocked();
++            mPendingApp = main.mAppToken;
++            mPendingSequence = SystemProperties.getInt(REFRESH_SEQUENCE, 0);
++            // One event, after show/first draw. No polling or delayed redraw loop.
++            mService.mH.post(this);
++        }
++    }
++
++    private WindowState readyAppWindowLocked() {
++        if (!mService.okToDisplay() || !mService.mPowerManager.isInteractive()
++                || mService.mPolicy.isKeyguardShowingAndNotOccluded()
++                || mService.mAppTransition.isTransitionSet()
++                || mService.mAppTransition.isRunning()
++                || !mService.mOpeningApps.isEmpty() || !mService.mClosingApps.isEmpty()) {
++            return null;
++        }
++        final AppWindowToken app = mService.mFocusedApp;
++        final WindowState focus = mService.mCurrentFocus;
++        if (app == null || app.hiddenRequested || !app.fillsParent()
++                || focus == null || focus.mAppToken != app) {
++            return null;
++        }
++        final WindowState main = app.findMainWindow();
++        if (main == null || main.getDisplayId() != Display.DEFAULT_DISPLAY
++                || main.mAttrs.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION
++                || !main.isDisplayedLw() || main.isAnimatingLw()
++                || main.mWinAnimator.mDrawState != WindowStateAnimator.HAS_DRAWN
++                || main.mWinAnimator.mLastHidden) {
++            return null;
++        }
++        final String pkg = main.getOwningPackage();
++        // Reader panels, sleep/power images, keyguard and the framework resolver
++        // are transient system UI, not a switch to a different user application.
++        return pkg == null || pkg.isEmpty() || "android".equals(pkg)
++                || "com.android.systemui".equals(pkg) ? null : main;
++    }
++
++    private boolean isLastAppLocked(WindowState main) {
++        return mLastUid == main.mOwnerUid && mLastPackage.equals(main.getOwningPackage());
++    }
++
++    private void rememberAppLocked(WindowState main) {
++        mLastPackage = main.getOwningPackage();
++        mLastUid = main.mOwnerUid;
++    }
++
++    private void cancelPendingLocked() {
++        if (mPendingApp != null) {
++            mService.mH.removeCallbacks(this);
++            mPendingApp = null;
++        }
++    }
++
++    @Override
++    public void run() {
++        final int sequenceAtShow;
++        synchronized (mService.mWindowMap) {
++            final WindowState main = readyAppWindowLocked();
++            if (mPendingApp == null || main == null || main.mAppToken != mPendingApp) {
++                if (!mService.mPowerManager.isInteractive()) mBaselineAfterSleep = true;
++                cancelPendingLocked();
++                return;
++            }
++            sequenceAtShow = mPendingSequence;
++            rememberAppLocked(main);
++            mPendingApp = null;
++        }
++
++        // No Binder calls or property writes while holding the WM lock. Reuse
++        // the manual refresh path, which also works for static third-party apps
++        // that neither invalidate Views nor use the RIDI waveform API.
++        final IBinder compositor = ServiceManager.getService("SurfaceFlinger");
++        if (compositor == null) return;
++        final Parcel data = Parcel.obtain();
++        final Parcel reply = Parcel.obtain();
++        try {
++            final int serial = SystemProperties.getInt(REFRESH_SEQUENCE, 0);
++            // A manual/wake refresh already requested after this app was shown
++            // covers the same transition; do not enqueue another cleanup.
++            if (serial != sequenceAtShow) return;
++            final int next = serial < 0 || serial == Integer.MAX_VALUE ? 1 : serial + 1;
++            SystemProperties.set(REFRESH_SEQUENCE, Integer.toString(next));
++            data.writeInterfaceToken("android.ui.ISurfaceComposer");
++            compositor.transact(1004, data, reply, 0);
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "Unable to request app-transition refresh", e);
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/WindowAnimator.java b/services/core/java/com/android/server/wm/WindowAnimator.java
+index 079ae40bcb48333a0e58259ffa872493a94c469b..00ee0e3315558f28c1385d787fcce8886de680bb 100644
+--- a/services/core/java/com/android/server/wm/WindowAnimator.java
++++ b/services/core/java/com/android/server/wm/WindowAnimator.java
+@@ -48,6 +48,7 @@ public class WindowAnimator {
+     final Context mContext;
+     final WindowManagerPolicy mPolicy;
+     private final WindowSurfacePlacer mWindowPlacerLocked;
++    private final RidiAppRefreshController mRidiAppRefreshController;
+ 
+     /** Is any window animating? */
+     private boolean mAnimating;
+@@ -95,6 +96,8 @@ public class WindowAnimator {
+         mContext = service.mContext;
+         mPolicy = service.mPolicy;
+         mWindowPlacerLocked = service.mWindowPlacerLocked;
++        mRidiAppRefreshController = android.os.SystemProperties.getBoolean(
++                "ro.ridi.eink_mode", false) ? new RidiAppRefreshController(service) : null;
+         AnimationThread.getHandler().runWithScissors(
+                 () -> mChoreographer = Choreographer.getSfInstance(), 0 /* timeout */);
+ 
+@@ -276,6 +279,12 @@ public class WindowAnimator {
+             mService.destroyPreservedSurfaceLocked();
+             mService.mWindowPlacerLocked.destroyPendingSurfaces();
+ 
++            // Observe actual shown app surfaces, not focus on a starting window,
++            // IME, popup or an app that has not submitted its first buffer yet.
++            if (mRidiAppRefreshController != null) {
++                mRidiAppRefreshController.onSurfacesPreparedLocked();
++            }
++
+             if (DEBUG_WINDOW_TRACE) {
+                 Slog.i(TAG, "!!! animate: exit mAnimating=" + mAnimating
+                         + " mBulkUpdateParams=" + Integer.toHexString(mBulkUpdateParams)
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
 index 3b5939aeb2d3ad4038eb08fa5366995c8846c8c4..3be795bcf6872777fc8e2f43e5ef3fdaf0c95fb1 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java

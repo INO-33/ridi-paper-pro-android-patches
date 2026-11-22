@@ -1,5 +1,5 @@
 diff --git a/common/kernel-headers/linux/mxcfb.h b/common/kernel-headers/linux/mxcfb.h
-index 260bdcd150de4ebb055129378935e2799384752d..2f32b965e18e39ec45673907df645443ec9d89d1 100644
+index 260bdcd150de4ebb055129378935e2799384752d..bf992bd7af3b53b44b38492d240fe17807fd167e 100644
 --- a/common/kernel-headers/linux/mxcfb.h
 +++ b/common/kernel-headers/linux/mxcfb.h
 @@ -101,6 +101,12 @@ struct mxcfb_rect {
@@ -15,10 +15,20 @@ index 260bdcd150de4ebb055129378935e2799384752d..2f32b965e18e39ec45673907df645443
  enum mxcfb_dithering_mode {
    EPDC_FLAG_USE_DITHERING_PASSTHROUGH = 0x0,
    EPDC_FLAG_USE_DITHERING_FLOYD_STEINBERG,
-@@ -138,6 +144,11 @@ struct mxcfb_update_marker_data {
+@@ -138,6 +144,21 @@ struct mxcfb_update_marker_data {
  /* WARNING: DO NOT EDIT, AUTO-GENERATED CODE - SEE TOP FOR INSTRUCTIONS */
    __u32 collision_test;
  };
++/* Optional ordinary-post source contract. Invalidated by the next pan.
++ * All SEND rectangles for this post must fit update_region. The producer
++ * keeps this framebuffer page unchanged until the batch has been submitted.
++ * Zero width/height clears the hint; callers without a hint use full copies.
++ */
++struct mxcfb_e70q10_source_bounds {
++    __u32 fb_offset;
++    struct mxcfb_rect update_region;
++};
++
 +struct mxcfb_e70q10_sleep_barrier {
 +  __u32 sequence;
 +  __u32 marker_count;
@@ -27,10 +37,12 @@ index 260bdcd150de4ebb055129378935e2799384752d..2f32b965e18e39ec45673907df645443
  struct mxcfb_waveform_modes {
    int mode_init;
  /* WARNING: DO NOT EDIT, AUTO-GENERATED CODE - SEE TOP FOR INSTRUCTIONS */
-@@ -193,6 +204,7 @@ struct mxcfb_buffer {
+@@ -193,6 +214,9 @@ struct mxcfb_buffer {
  /* WARNING: DO NOT EDIT, AUTO-GENERATED CODE - SEE TOP FOR INSTRUCTIONS */
  #define MXCFB_DISABLE_EPDC_ACCESS _IO('F', 0x35)
  #define MXCFB_ENABLE_EPDC_ACCESS _IO('F', 0x36)
++#define MXCFB_E70Q10_SET_SOURCE_BOUNDS \
++    _IOW('F', 0x3a, struct mxcfb_e70q10_source_bounds)
 +#define MXCFB_E70Q10_WAIT_SLEEP_BARRIER _IOW('F', 0x39, struct mxcfb_e70q10_sleep_barrier)
  #define MXCFB_UPDATE_SCREEN _IOW('F', 0x100, struct mxcfb_buffer)
  #endif

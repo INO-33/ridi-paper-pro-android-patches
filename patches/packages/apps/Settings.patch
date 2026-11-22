@@ -6682,10 +6682,10 @@ index 0000000000000000000000000000000000000000..2b86798ddd577040150cff0934a2db65
 +}
 diff --git a/src/com/android/settings/ridi/RidiDetailSettingsActivity.java b/src/com/android/settings/ridi/RidiDetailSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..356571b63899eba87af2442ea62a0eaa9e860679
+index 0000000000000000000000000000000000000000..91809a17df7bc9746487b34fabeb36ed242e3295
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiDetailSettingsActivity.java
-@@ -0,0 +1,502 @@
+@@ -0,0 +1,548 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -6955,6 +6955,17 @@ index 0000000000000000000000000000000000000000..356571b63899eba87af2442ea62a0eaa
 +                }));
 +        rows.add(new Row(icon, "USB 파일 전송",
 +                "케이블 연결 시 내부 저장소 자동 공유", false, null));
++        if (android.os.SystemProperties.getBoolean("ro.ridi.root_toggle", false)) {
++            boolean rootEnabled = "1".equals(android.os.SystemProperties.get(
++                    "persist.sys.ridi.root_access", "0"));
++            rows.add(Row.switchRow(icon, "루트 권한",
++                    "su·ADB 루트 사용 · 변경 시 ADB가 잠시 재연결됨",
++                    rootEnabled, () -> {
++                        android.os.SystemProperties.set("persist.sys.ridi.root_access",
++                                rootEnabled ? "0" : "1");
++                        showPage();
++                    }));
++        }
 +        return rows;
 +    }
 +
@@ -6972,9 +6983,9 @@ index 0000000000000000000000000000000000000000..356571b63899eba87af2442ea62a0eaa
 +        dialog.setCanceledOnTouchOutside(false);
 +        dialog.setOnDismissListener(ignored -> {
 +            // Dialog.dismiss() removes its window before this callback is delivered.
-+            // Recompose the uncovered settings page with one clean E Ink pass.
++            // Repaint uncovered pixels without a flashing whole-panel cleanup.
 +            final View decor = getWindow().getDecorView();
-+            decor.post(() -> RidiEinkRefresh.fullRefreshOnce(decor));
++            decor.post(() -> RidiEinkRefresh.invalidate(decor));
 +        });
 +
 +        final Window window = dialog.getWindow();
@@ -7090,6 +7101,14 @@ index 0000000000000000000000000000000000000000..356571b63899eba87af2442ea62a0eaa
 +                rows.add(new Row(appIcon, "앱 열기", "앱을 실행합니다", true,
 +                        () -> startActivity(launch)));
 +            }
++            // Per-app runtime permissions are owned by PackageInstaller's
++            // ManagePermissionsActivity, exactly as in AOSP InstalledAppDetails.
++            final Intent permissions = new Intent(Intent.ACTION_MANAGE_APP_PERMISSIONS)
++                    .putExtra(Intent.EXTRA_PACKAGE_NAME, packageName);
++            if (permissions.resolveActivity(mPackageManager) != null) {
++                rows.add(new Row(appIcon, "권한", permissionSummary(packageName), true,
++                        () -> startActivity(permissions)));
++            }
 +            if ((app.flags & ApplicationInfo.FLAG_SYSTEM) == 0
 +                    || (app.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) {
 +                rows.add(new Row(appIcon, "앱 삭제", "기기에서 앱을 제거합니다", true,
@@ -7100,6 +7119,33 @@ index 0000000000000000000000000000000000000000..356571b63899eba87af2442ea62a0eaa
 +                    "이미 삭제된 앱입니다", false, null));
 +        }
 +        return rows;
++    }
++
++    private String permissionSummary(String packageName) {
++        boolean requestsStorage = false;
++        try {
++            final PackageInfo info = mPackageManager.getPackageInfo(packageName,
++                    PackageManager.GET_PERMISSIONS);
++            if (info.requestedPermissions != null) {
++                for (String permission : info.requestedPermissions) {
++                    if (android.Manifest.permission.READ_EXTERNAL_STORAGE.equals(permission)
++                            || android.Manifest.permission.WRITE_EXTERNAL_STORAGE
++                                    .equals(permission)) {
++                        requestsStorage = true;
++                        break;
++                    }
++                }
++            }
++        } catch (PackageManager.NameNotFoundException e) {
++            return "앱 권한을 허용하거나 거부합니다";
++        }
++        if (!requestsStorage) {
++            return "앱 권한을 허용하거나 거부합니다";
++        }
++        final boolean granted = mPackageManager.checkPermission(
++                android.Manifest.permission.READ_EXTERNAL_STORAGE, packageName)
++                == PackageManager.PERMISSION_GRANTED;
++        return granted ? "저장소 허용됨" : "저장소 거부됨";
 +    }
 +
 +    private void confirmUninstall(String packageName, String appLabel) {
@@ -7314,10 +7360,10 @@ index 0000000000000000000000000000000000000000..a0438117f377b4b2e4b5f7f76101bdb5
 +}
 diff --git a/src/com/android/settings/ridi/RidiEinkRefresh.java b/src/com/android/settings/ridi/RidiEinkRefresh.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..35467ca44b7c5d026e9a47d5393f32d94c12e861
+index 0000000000000000000000000000000000000000..91f7e1072e9a3d44506789466d05ed4e482df2ac
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiEinkRefresh.java
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,52 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -7335,11 +7381,6 @@ index 0000000000000000000000000000000000000000..35467ca44b7c5d026e9a47d5393f32d9
 +                    | View.EINK_UPDATE_MODE_PARTIAL
 +                    | View.EINK_WAIT_MODE_NOWAIT;
 +
-+    static final int GC16_FULL_NOWAIT =
-+            View.EINK_WAVEFORM_MODE_GC16
-+                    | View.EINK_UPDATE_MODE_FULL
-+                    | View.EINK_WAIT_MODE_NOWAIT;
-+
 +    private RidiEinkRefresh() {}
 +
 +    /**
@@ -7353,11 +7394,11 @@ index 0000000000000000000000000000000000000000..35467ca44b7c5d026e9a47d5393f32d9
 +        decorView.setDefaultUpdateMode(REAGL_PARTIAL_NOWAIT);
 +    }
 +
-+    /** One full update after a popup window has been removed. */
-+    static void fullRefreshOnce(View view) {
-+        if (view != null) {
-+            view.invalidate(GC16_FULL_NOWAIT);
-+        }
++    /** Keeps the same waveform policy while limiting a control's dirty area. */
++    static void invalidate(View view, Rect dirty) {
++        if (view == null) return;
++        view.setDefaultUpdateMode(REAGL_PARTIAL_NOWAIT);
++        view.invalidate(dirty, REAGL_PARTIAL_NOWAIT);
 +    }
 +
 +    static void invalidate(View view) {
@@ -8140,10 +8181,10 @@ index 0000000000000000000000000000000000000000..7f2bf3e19ea83706f7832e675fb33ed0
 +}
 diff --git a/src/com/android/settings/ridi/RidiLevelBar.java b/src/com/android/settings/ridi/RidiLevelBar.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c25018f5b1
+index 0000000000000000000000000000000000000000..4b2d4498d4e7a08d72e4660ffc2b9b0301acb011
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiLevelBar.java
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,232 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -8154,6 +8195,7 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +import android.content.Context;
 +import android.graphics.Canvas;
 +import android.graphics.Paint;
++import android.graphics.Rect;
 +import android.util.AttributeSet;
 +import android.view.MotionEvent;
 +import android.view.View;
@@ -8182,6 +8224,8 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +    private static final int COLOR_OFF = 0xffdddddd;
 +
 +    private final Paint mPaint = new Paint();
++    private final Rect mDirty = new Rect();
++    private final Rect mDrawClip = new Rect();
 +    private final float mCellHeight;
 +    private final float mOffInset;
 +
@@ -8214,7 +8258,9 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +            return;
 +        }
 +        mMax = safeMax;
-+        setLevelInternal(mLevel, false);
++        mLevel = Math.min(mLevel, mMax);
++        // The same level occupies a different fraction after a max change.
++        RidiEinkRefresh.invalidate(this);
 +    }
 +
 +    public int getMax() {
@@ -8235,11 +8281,35 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +        if (clamped == mLevel) {
 +            return;
 +        }
++        final int previous = mLevel;
 +        mLevel = clamped;
-+        RidiEinkRefresh.invalidate(this);
++        invalidateChangedCells(previous, clamped);
 +        if (fromUser && mListener != null) {
 +            mListener.onLevelChanging(this, mLevel);
 +        }
++    }
++
++    private void invalidateChangedCells(int previous, int current) {
++        final int width = getWidth() - getPaddingLeft() - getPaddingRight();
++        final int height = getHeight() - getPaddingTop() - getPaddingBottom();
++        if (width <= 0 || height <= 0) {
++            RidiEinkRefresh.invalidate(this);
++            return;
++        }
++        final float oldBoundary = SEGMENTS - SEGMENTS * previous / (float) mMax;
++        final float newBoundary = SEGMENTS - SEGMENTS * current / (float) mMax;
++        final int first = Math.max(0, Math.min(SEGMENTS - 1,
++                (int) Math.floor(Math.min(oldBoundary, newBoundary))));
++        final int last = Math.max(first, Math.min(SEGMENTS - 1,
++                (int) Math.ceil(Math.max(oldBoundary, newBoundary)) - 1));
++        final float cellHeight = Math.min(mCellHeight, height / (float) SEGMENTS);
++        final float gap = Math.max(0f,
++                (height - cellHeight * SEGMENTS) / (SEGMENTS - 1));
++        mDirty.set(getPaddingLeft(),
++                (int) Math.floor(getPaddingTop() + first * (cellHeight + gap)),
++                getWidth() - getPaddingRight(),
++                (int) Math.ceil(getPaddingTop() + last * (cellHeight + gap) + cellHeight));
++        RidiEinkRefresh.invalidate(this, mDirty);
 +    }
 +
 +    @Override
@@ -8249,6 +8319,9 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +        }
 +        switch (event.getActionMasked()) {
 +            case MotionEvent.ACTION_DOWN:
++                // Only this gesture bypasses frame-timed input batching.
++                // ViewRootImpl restores batching on UP/CANCEL.
++                requestUnbufferedDispatch(event);
 +                mDragging = true;
 +                getParent().requestDisallowInterceptTouchEvent(true);
 +                setLevelInternal(levelForY(event.getY()), true);
@@ -8304,6 +8377,7 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +        if (width <= 0 || height <= 0) {
 +            return;
 +        }
++        if (!canvas.getClipBounds(mDrawClip)) return;
 +        /*
 +         * The stock widget keeps every active cell 8dp high and distributes
 +         * the remaining height between its 20 cells. Inactive cells are only
@@ -8321,6 +8395,7 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +        for (int i = 0; i < SEGMENTS; i++) {
 +            final float top = getPaddingTop() + i * (cellHeight + gap);
 +            final float bottom = top + cellHeight;
++            if (bottom <= mDrawClip.top || top >= mDrawClip.bottom) continue;
 +            if (i + 1 <= fillBoundary) {
 +                drawOffCell(canvas, left, right, top, bottom);
 +            } else if (i < fillBoundary) {
@@ -8344,10 +8419,10 @@ index 0000000000000000000000000000000000000000..6251133ea0be555f98ab4c88f76304c2
 +}
 diff --git a/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..358b71206ceedc8dc589c2f071d088d8fc9c0397
+index 0000000000000000000000000000000000000000..6d48c457bf0ce341f039366aca33a6db12ab5adf
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -0,0 +1,426 @@
+@@ -0,0 +1,446 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -8361,6 +8436,7 @@ index 0000000000000000000000000000000000000000..358b71206ceedc8dc589c2f071d088d8
 +import android.content.Intent;
 +import android.os.Bundle;
 +import android.os.PowerManager;
++import android.os.SystemProperties;
 +import android.provider.Settings;
 +import android.text.format.DateFormat;
 +import android.view.LayoutInflater;
@@ -8376,6 +8452,7 @@ index 0000000000000000000000000000000000000000..358b71206ceedc8dc589c2f071d088d8
 +
 +/** E70Q10's static reader-oriented replacement for the generic Settings home. */
 +public class RidiReaderSettingsActivity extends Activity {
++    private static final String COVER_SLEEP_PROPERTY = "persist.sys.enable_hallsensor";
 +    private static final int[] SCREEN_TIMEOUT_MINUTES = {3, 5, 10, 15, 30, 45, 60};
 +
 +    private static final int TAB_DISPLAY = 0;
@@ -8454,6 +8531,16 @@ index 0000000000000000000000000000000000000000..358b71206ceedc8dc589c2f071d088d8
 +                                "무선 네트워크 연결",
 +                                () -> startActivity(new Intent(this,
 +                                        RidiWifiSettingsActivity.class))),
++                        switchItem(R.drawable.ridi_icon_wifi, "슬립 중 Wi-Fi 끄기",
++                                "켜져 있었을 때만 화면을 켜면 다시 켜기",
++                                Settings.System.getInt(getContentResolver(),
++                                        "ridi_wifi_off_during_sleep", 1) != 0, () -> {
++                                    int enabled = Settings.System.getInt(getContentResolver(),
++                                            "ridi_wifi_off_during_sleep", 1);
++                                    Settings.System.putInt(getContentResolver(),
++                                            "ridi_wifi_off_during_sleep", enabled == 0 ? 1 : 0);
++                                    showTab(TAB_NETWORK);
++                                }),
 +                        switchItem(R.drawable.ridi_icon_date, "24시간 형식",
 +                                timeFormatSummary(), is24HourFormat(),
 +                                this::toggleTimeFormat),
@@ -8507,6 +8594,14 @@ index 0000000000000000000000000000000000000000..358b71206ceedc8dc589c2f071d088d8
 +                                }),
 +                        item(R.drawable.ridi_icon_navigation, "내비게이션 바 표시 시간",
 +                                navBarTimeoutSummary(), this::pickNavBarTimeout),
++                        switchItem(R.drawable.ridi_icon_sleep, "커버로 슬립 및 깨우기",
++                                "커버를 닫으면 슬립 · 열면 화면 켜기",
++                                SystemProperties.getBoolean(COVER_SLEEP_PROPERTY, true), () -> {
++                                    SystemProperties.set(COVER_SLEEP_PROPERTY,
++                                            SystemProperties.getBoolean(COVER_SLEEP_PROPERTY, true)
++                                                    ? "false" : "true");
++                                    showTab(TAB_DISPLAY);
++                                }),
 +                        item(R.drawable.ridi_icon_sleepscreen, "슬립 화면",
 +                                screensaverSummary(),
 +                                () -> startActivity(new Intent(this,

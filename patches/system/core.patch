@@ -1,3 +1,83 @@
+diff --git a/adb/Android.mk b/adb/Android.mk
+index 6ed01fac4b9a7415e70a60317b02d99059c1478b..c1f1f668b912cf2994f778f8d0f71effb6592c2c 100644
+--- a/adb/Android.mk
++++ b/adb/Android.mk
+@@ -357,6 +357,11 @@ LOCAL_CFLAGS += -DALLOW_ADBD_DISABLE_VERITY=1
+ LOCAL_CFLAGS += -DALLOW_ADBD_ROOT=1
+ endif
+ 
++ifeq ($(TARGET_DEVICE):$(TARGET_BUILD_VARIANT),e70q10:user)
++# Keep authenticated ADB and verity restrictions; only optional root is enabled.
++LOCAL_CFLAGS += -DALLOW_ADBD_ROOT=1
++endif
++
+ LOCAL_MODULE := adbd
+ 
+ LOCAL_FORCE_STATIC_EXECUTABLE := true
+diff --git a/adb/daemon/main.cpp b/adb/daemon/main.cpp
+index 1c94298da20cc870abacff6b907255ad9f43f25d..673e18a08382edb19dd103f28b7b1f79506c552c 100644
+--- a/adb/daemon/main.cpp
++++ b/adb/daemon/main.cpp
+@@ -51,7 +51,9 @@ static const char* root_seclabel = nullptr;
+ 
+ static void drop_capabilities_bounding_set_if_needed(struct minijail *j) {
+ #if defined(ALLOW_ADBD_ROOT)
+-    if (__android_log_is_debuggable()) {
++    if (__android_log_is_debuggable()
++            || (android::base::GetBoolProperty("ro.ridi.root_toggle", false)
++            && android::base::GetProperty("persist.sys.ridi.root_access", "0") == "1")) {
+         return;
+     }
+ #endif
+@@ -60,6 +62,11 @@ static void drop_capabilities_bounding_set_if_needed(struct minijail *j) {
+ 
+ static bool should_drop_privileges() {
+ #if defined(ALLOW_ADBD_ROOT)
++    if (android::base::GetBoolProperty("ro.ridi.root_toggle", false)) {
++        // Product-authorized optional root does not enable JDWP/global debugging.
++        return android::base::GetProperty("persist.sys.ridi.root_access", "0") != "1"
++                || android::base::GetProperty("service.adb.root", "") == "0";
++    }
+     // The properties that affect `adb root` and `adb unroot` are ro.secure and
+     // ro.debuggable. In this context the names don't make the expected behavior
+     // particularly obvious.
+diff --git a/adb/services.cpp b/adb/services.cpp
+index 9605e6ec07b9d0ecd61f44f8e8da1e416f1a1594..8a7596f031cb5b1ef740ef5b945668b3abd8af30 100644
+--- a/adb/services.cpp
++++ b/adb/services.cpp
+@@ -73,11 +73,19 @@ static void service_bootstrap_func(void* x) {
+ #if !ADB_HOST
+ 
+ void restart_root_service(int fd, void *cookie) {
++    if (android::base::GetBoolProperty("ro.ridi.root_toggle", false)
++            && android::base::GetProperty("persist.sys.ridi.root_access", "0") != "1") {
++        WriteFdExactly(fd, "root access is disabled in developer options\n");
++        adb_close(fd);
++        return;
++    }
+     if (getuid() == 0) {
+         WriteFdExactly(fd, "adbd is already running as root\n");
+         adb_close(fd);
+     } else {
+-        if (!__android_log_is_debuggable()) {
++        if (!__android_log_is_debuggable()
++                && !(android::base::GetBoolProperty("ro.ridi.root_toggle", false)
++                && android::base::GetProperty("persist.sys.ridi.root_access", "0") == "1")) {
+             WriteFdExactly(fd, "adbd cannot run as root in production builds\n");
+             adb_close(fd);
+             return;
+diff --git a/libcutils/fs_config.cpp b/libcutils/fs_config.cpp
+index c39071cb07819df0efb95c8cf93def36482d766d..0663ab2f1e04de037cb3c623dc58a6e240e00714 100644
+--- a/libcutils/fs_config.cpp
++++ b/libcutils/fs_config.cpp
+@@ -167,6 +167,7 @@ static const struct fs_path_config android_files[] = {
+     // are NOT included on user builds.
+     { 06755, AID_ROOT,      AID_ROOT,      0, "system/xbin/procmem" },
+     { 04750, AID_ROOT,      AID_SHELL,     0, "system/xbin/su" },
++    { 04750, AID_ROOT,      AID_SHELL,     0, "system/xbin/ridi-su" },
+ 
+     // the following files have enhanced capabilities and ARE included
+     // in user builds.
 diff --git a/libpixelflinger/scanline.cpp b/libpixelflinger/scanline.cpp
 index c6cf5bffe82c283c17f000234a706ad5abd398cb..c83ae187b821d400ed2cdc4abc4f0ddd764047eb 100644
 --- a/libpixelflinger/scanline.cpp

@@ -1,8 +1,22 @@
 diff --git a/core/Makefile b/core/Makefile
-index a650565a1688e18171f162ce241a2dd074963f71..bd9fe788f165fb834894c97ca68a86f4d1806eb1 100644
+index a650565a1688e18171f162ce241a2dd074963f71..6ea4fcb65629e370065dcd6e888d359b246157e2 100644
 --- a/core/Makefile
 +++ b/core/Makefile
-@@ -224,6 +224,11 @@ else
+@@ -167,6 +167,13 @@ BUILD_KEYS := test-keys
+ else
+ BUILD_KEYS := dev-keys
+ endif
++ifeq ($(TARGET_DEVICE):$(TARGET_BUILD_VARIANT),e70q10:user)
++ifeq ($(DEFAULT_SYSTEM_DEV_CERTIFICATE),build/target/product/security/testkey)
++$(error RIDI user builds require private release signing keys)
++endif
++# This product signs directly with the validated private keys in release.mk.
++BUILD_KEYS := release-keys
++endif
+ BUILD_VERSION_TAGS += $(BUILD_KEYS)
+ BUILD_VERSION_TAGS := $(subst $(space),$(comma),$(sort $(BUILD_VERSION_TAGS)))
+ 
+@@ -224,6 +231,11 @@ else
    BUILD_DISPLAY_ID := $(build_desc)
  endif
  
@@ -14,7 +28,7 @@ index a650565a1688e18171f162ce241a2dd074963f71..bd9fe788f165fb834894c97ca68a86f4
  # Accepts a whitespace separated list of product locales such as
  # (en_US en_AU en_GB...) and returns the first locale in the list with
  # underscores replaced with hyphens. In the example above, this will
-@@ -617,6 +622,12 @@ endif
+@@ -617,6 +629,12 @@ endif
  endif
  
  INTERNAL_KERNEL_CMDLINE := $(strip $(BOARD_KERNEL_CMDLINE) buildvariant=$(TARGET_BUILD_VARIANT) $(VERITY_KEYID))
@@ -27,7 +41,7 @@ index a650565a1688e18171f162ce241a2dd074963f71..bd9fe788f165fb834894c97ca68a86f4
  ifdef INTERNAL_KERNEL_CMDLINE
  INTERNAL_BOOTIMAGE_ARGS += --cmdline "$(INTERNAL_KERNEL_CMDLINE)"
  endif
-@@ -1373,7 +1384,7 @@ KERNEL_CROSS_TOOLCHAIN := `pwd`/prebuilts/gcc/linux-x86/arm/arm-linux-androideab
+@@ -1373,7 +1391,7 @@ KERNEL_CROSS_TOOLCHAIN := `pwd`/prebuilts/gcc/linux-x86/arm/arm-linux-androideab
  KERNEL_IMAGE_NAME    := $(KERNEL_OUT)/arch/$(TARGET_ARCH)/boot/zImage
  endif
  KERNEL_CFLAGS := KCFLAGS=-mno-android
@@ -36,7 +50,7 @@ index a650565a1688e18171f162ce241a2dd074963f71..bd9fe788f165fb834894c97ca68a86f4
  HOST_PROCESSOR := $(shell cat /proc/cpuinfo | grep processor | wc -l)
  INSTALLED_KERNEL_TARGET := $(KERNEL_OUT)/kernel_img
  TARGET_PREBUILT_KERNEL := $(KERNEL_OUT)/kernel_img
-@@ -1465,6 +1476,24 @@ INTERNAL_SYSTEMIMAGE_FILES := $(filter $(TARGET_OUT)/%, \
+@@ -1465,6 +1483,24 @@ INTERNAL_SYSTEMIMAGE_FILES := $(filter $(TARGET_OUT)/%, \
  
  FULL_SYSTEMIMAGE_DEPS := $(INTERNAL_SYSTEMIMAGE_FILES) $(INTERNAL_USERIMAGES_DEPS)
  
@@ -55,13 +69,13 @@ index a650565a1688e18171f162ce241a2dd074963f71..bd9fe788f165fb834894c97ca68a86f4
 +endif
 +
 +define ridi-prune-legacy-system-apps
-+$(if $(RIDI_LEGACY_APP_PRUNER),$(hide) python $(RIDI_LEGACY_APP_PRUNER) --system-dir "$(TARGET_OUT)" $(RIDI_LEGACY_APP_PRUNE_FLAGS))
++$(if $(RIDI_LEGACY_APP_PRUNER),$(hide) python3 $(RIDI_LEGACY_APP_PRUNER) --system-dir "$(TARGET_OUT)" $(RIDI_LEGACY_APP_PRUNE_FLAGS))
 +endef
 +
  # ASAN libraries in the system image - add dependency.
  ASAN_IN_SYSTEM_INSTALLED := $(TARGET_OUT)/asan.tar.bz2
  ifneq (,$(SANITIZE_TARGET))
-@@ -1484,6 +1513,7 @@ $(INSTALLED_FILES_FILE): $(FULL_SYSTEMIMAGE_DEPS) $(FILESLIST)
+@@ -1484,6 +1520,7 @@ $(INSTALLED_FILES_FILE): $(FULL_SYSTEMIMAGE_DEPS) $(FILESLIST)
  	@echo Installed file list: $@
  	@mkdir -p $(dir $@)
  	@rm -f $@
@@ -69,7 +83,7 @@ index a650565a1688e18171f162ce241a2dd074963f71..bd9fe788f165fb834894c97ca68a86f4
  	$(hide) $(FILESLIST) $(TARGET_OUT) > $(@:.txt=.json)
  	$(hide) build/tools/fileslist_util.py -c $(@:.txt=.json) > $@
  
-@@ -1514,6 +1544,7 @@ endif
+@@ -1514,6 +1551,7 @@ endif
  # $(1): output file
  define build-systemimage-target
    @echo "Target system fs image: $(1)"

@@ -1,5 +1,440 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index f9391753c79e0c5be64a65c955b7e7bdbf9e2706..62fbcae91a3716c6c73487360728b2547ca18424 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -9,6 +9,7 @@
+     <uses-permission android:name="android.permission.CLEAR_APP_CACHE" />
+     <uses-permission android:name="android.permission.CLEAR_APP_USER_DATA" />
+     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
++    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+     <uses-permission android:name="android.permission.MANAGE_USERS" />
+     <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS" />
+     <uses-permission android:name="android.permission.REVOKE_RUNTIME_PERMISSIONS" />
+@@ -51,6 +52,8 @@
+                 <data android:scheme="file" />
+                 <data android:scheme="content" />
+                 <data android:mimeType="application/vnd.android.package-archive" />
++                <data android:mimeType="application/xapk" />
++                <data android:mimeType="application/x-xapk" />
+             </intent-filter>
+             <intent-filter android:priority="1">
+                 <action android:name="android.intent.action.INSTALL_PACKAGE" />
+diff --git a/res/values-ko/xapk_strings.xml b/res/values-ko/xapk_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4651ed9988b858242ebcd553d41bfc4b5efb27b8
+--- /dev/null
++++ b/res/values-ko/xapk_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="xapk_obb_failed">앱은 설치했지만 추가 데이터를 복사하지 못했습니다. 저장소 권한과 여유 공간을 확인한 뒤 XAPK를 다시 설치해 주세요.</string>
++</resources>
+diff --git a/res/values/xapk_strings.xml b/res/values/xapk_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b80f3c517d1e151e59ddbbe13bb4cbdf28f0be0
+--- /dev/null
++++ b/res/values/xapk_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="xapk_obb_failed">The app was installed, but its additional data could not be copied. Check storage access and free space, then install the XAPK again.</string>
++</resources>
+diff --git a/src/com/android/packageinstaller/InstallInstalling.java b/src/com/android/packageinstaller/InstallInstalling.java
+index 9f23e00198cfebc895ba3fcf9206953f06ac40d4..c60858ab5b25c63a06a3081fd344cc16e8a9f139 100755
+--- a/src/com/android/packageinstaller/InstallInstalling.java
++++ b/src/com/android/packageinstaller/InstallInstalling.java
+@@ -40,6 +40,7 @@ import java.io.FileInputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
++import java.lang.ref.WeakReference;
+ 
+ /**
+  * Send package to the package manager and handle results from package manager. Once the
+@@ -73,12 +74,16 @@ public class InstallInstalling extends Activity {
+ 
+     /** The button that can cancel this dialog */
+     private Button mCancelButton;
++    private boolean mPendingObb;
++    private ObbTask mObbTask;
+ 
+     @Override
+     protected void onCreate(@Nullable Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+ 
+         setContentView(R.layout.install_installing);
++        mPendingObb = savedInstanceState != null && savedInstanceState.getBoolean("XAPK_OBB");
++        mObbTask = (ObbTask) getLastNonConfigurationInstance();
+ 
+         ApplicationInfo appInfo = getIntent()
+                 .getParcelableExtra(PackageUtil.INTENT_ATTR_APPLICATION_INFO);
+@@ -167,6 +172,7 @@ public class InstallInstalling extends Activity {
+             });
+ 
+             mSessionCallback = new InstallSessionCallback();
++            if (mPendingObb) finishExpansionData(appInfo.packageName);
+         }
+     }
+ 
+@@ -211,7 +217,7 @@ public class InstallInstalling extends Activity {
+         super.onResume();
+ 
+         // This is the first onResume in a single life of the activity
+-        if (mInstallingTask == null) {
++        if (!mPendingObb && mInstallingTask == null) {
+             PackageInstaller installer = getPackageManager().getPackageInstaller();
+             PackageInstaller.SessionInfo sessionInfo = installer.getSessionInfo(mSessionId);
+ 
+@@ -232,6 +238,7 @@ public class InstallInstalling extends Activity {
+ 
+         outState.putInt(SESSION_ID, mSessionId);
+         outState.putInt(INSTALL_ID, mInstallId);
++        outState.putBoolean("XAPK_OBB", mPendingObb);
+     }
+ 
+     @Override
+@@ -250,6 +257,7 @@ public class InstallInstalling extends Activity {
+ 
+     @Override
+     protected void onDestroy() {
++        if (mObbTask != null) mObbTask.detach(this);
+         if (mInstallingTask != null) {
+             mInstallingTask.cancel(true);
+             synchronized (mInstallingTask) {
+@@ -278,12 +286,82 @@ public class InstallInstalling extends Activity {
+      */
+     private void launchFinishBasedOnResult(int statusCode, int legacyStatus, String statusMessage) {
+         if (statusCode == PackageInstaller.STATUS_SUCCESS) {
+-            launchSuccess();
++            File source = new File(mPackageURI.getPath());
++            if (source.isDirectory() && new File(source, "Android/obb").exists()) {
++                ApplicationInfo info = getIntent()
++                        .getParcelableExtra(PackageUtil.INTENT_ATTR_APPLICATION_INFO);
++                mPendingObb = true;
++                finishExpansionData(info.packageName);
++            } else {
++                launchSuccess();
++            }
+         } else {
+             launchFailure(legacyStatus, statusMessage);
+         }
+     }
+ 
++    @Override
++    public Object onRetainNonConfigurationInstance() {
++        return mObbTask;
++    }
++
++    private void finishExpansionData(String packageName) {
++        if (mCancelButton != null) mCancelButton.setEnabled(false);
++        setFinishOnTouchOutside(false);
++        if (mObbTask == null) {
++            mObbTask = new ObbTask(new File(mPackageURI.getPath()), packageName);
++            mObbTask.attach(this);
++            mObbTask.execute();
++        } else {
++            mObbTask.attach(this);
++        }
++    }
++
++    private void expansionDataFinished(boolean success) {
++        if (success) {
++            launchSuccess();
++        } else {
++            // The APK is already installed; report the additional-data failure truthfully.
++            Intent result = new Intent();
++            result.putExtra(Intent.EXTRA_INSTALL_RESULT, PackageManager.INSTALL_FAILED_INSUFFICIENT_STORAGE);
++            result.putExtra("XAPK_OBB_FAILED", true);
++            setResult(RESULT_FIRST_USER, result);
++            finish();
++        }
++    }
++
++    private static final class ObbTask extends AsyncTask<Void, Void, Boolean> {
++        private final File mSource;
++        private final String mPackage;
++        private WeakReference<InstallInstalling> mActivity = new WeakReference<>(null);
++        private boolean mFinished;
++        private boolean mSuccess;
++
++        ObbTask(File source, String packageName) { mSource = source; mPackage = packageName; }
++        void attach(InstallInstalling activity) {
++            mActivity = new WeakReference<>(activity);
++            if (mFinished) activity.expansionDataFinished(mSuccess);
++        }
++        void detach(InstallInstalling activity) {
++            if (mActivity.get() == activity) mActivity.clear();
++        }
++        @Override protected Boolean doInBackground(Void... unused) {
++            try {
++                XapkArchive.installObbs(mSource, mPackage, android.os.Environment.getExternalStorageDirectory());
++                return true;
++            } catch (IOException | SecurityException e) {
++                Log.w(LOG_TAG, "Cannot install XAPK expansion data", e);
++                return false;
++            }
++        }
++        @Override protected void onPostExecute(Boolean success) {
++            mFinished = true;
++            mSuccess = success;
++            InstallInstalling activity = mActivity.get();
++            if (activity != null) activity.expansionDataFinished(success);
++        }
++    }
++
+ 
+     private class InstallSessionCallback extends PackageInstaller.SessionCallback {
+         @Override
+@@ -330,6 +408,10 @@ public class InstallInstalling extends Activity {
+             try {
+                 session = getPackageManager().getPackageInstaller().openSession(mSessionId);
+             } catch (IOException e) {
++                synchronized (this) {
++                    isDone = true;
++                    notifyAll();
++                }
+                 return null;
+             }
+ 
+@@ -338,10 +420,13 @@ public class InstallInstalling extends Activity {
+             try {
+                 File file = new File(mPackageURI.getPath());
+ 
+-                try (InputStream in = new FileInputStream(file)) {
+-                    long sizeBytes = file.length();
+-                    try (OutputStream out = session
+-                            .openWrite("PackageInstaller", 0, sizeBytes)) {
++                File[] apks = XapkArchive.apks(file);
++                long sizeBytes = 0;
++                for (File apk : apks) sizeBytes += apk.length();
++                for (int i = 0; i < apks.length; i++) {
++                    try (InputStream in = new FileInputStream(apks[i]);
++                            OutputStream out = session.openWrite("package-" + i + ".apk", 0,
++                                    apks[i].length())) {
+                         byte[] buffer = new byte[4096];
+                         while (true) {
+                             int numRead = in.read(buffer);
+@@ -352,8 +437,7 @@ public class InstallInstalling extends Activity {
+                             }
+ 
+                             if (isCancelled()) {
+-                                session.close();
+-                                break;
++                                throw new java.io.InterruptedIOException("Install cancelled");
+                             }
+ 
+                             out.write(buffer, 0, numRead);
+@@ -405,5 +489,15 @@ public class InstallInstalling extends Activity {
+                 }
+             }
+         }
++
++        @Override
++        protected void onCancelled(PackageInstaller.Session session) {
++            if (session != null) session.close();
++            try {
++                getPackageManager().getPackageInstaller().abandonSession(mSessionId);
++            } catch (SecurityException | IllegalArgumentException ignored) {
++                // The cancel button may already have abandoned the session.
++            }
++        }
+     }
+ }
+diff --git a/src/com/android/packageinstaller/InstallStaging.java b/src/com/android/packageinstaller/InstallStaging.java
+index bf0a3ade1ddbbeeee98bec84814790625938359a..e71ab134242d86c4f3cfaff1a5686284158e4c10 100644
+--- a/src/com/android/packageinstaller/InstallStaging.java
++++ b/src/com/android/packageinstaller/InstallStaging.java
+@@ -26,6 +26,8 @@ import android.content.Intent;
+ import android.content.pm.PackageManager;
+ import android.net.Uri;
+ import android.os.AsyncTask;
++import android.Manifest;
++import android.content.pm.PackageParser;
+ import android.os.Bundle;
+ import android.support.annotation.Nullable;
+ import android.util.Log;
+@@ -44,6 +46,9 @@ public class InstallStaging extends Activity {
+     private static final String LOG_TAG = InstallStaging.class.getSimpleName();
+ 
+     private static final String STAGED_FILE = "STAGED_FILE";
++    private static final String LAUNCHED = "LAUNCHED";
++    private static final int REQUEST_OBB_STORAGE = 1;
++    private boolean mLaunched;
+ 
+     /** Currently running task that loads the file from the content URI into a file */
+     private @Nullable StagingAsyncTask mStagingTask;
+@@ -57,11 +62,14 @@ public class InstallStaging extends Activity {
+ 
+         setContentView(R.layout.install_staging);
+ 
+-        if (savedInstanceState != null) {
+-            mStagedFile = new File(savedInstanceState.getString(STAGED_FILE));
++        if (savedInstanceState != null && savedInstanceState.getBoolean(LAUNCHED)) {
++            mLaunched = true;
++            String path = savedInstanceState.getString(STAGED_FILE);
++            mStagedFile = path == null ? null : new File(path);
+ 
+-            if (!mStagedFile.exists()) {
++            if (mStagedFile == null || !mStagedFile.exists()) {
+                 mStagedFile = null;
++                mLaunched = false;
+             }
+         }
+ 
+@@ -77,13 +85,20 @@ public class InstallStaging extends Activity {
+     @Override
+     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+         setResult(resultCode, data);
++        boolean bundle = mStagedFile != null && mStagedFile.isDirectory();
+ 
+         if (mStagedFile != null) {
+-            mStagedFile.delete();
++            XapkArchive.deleteTree(mStagedFile);
+         }
+ 
+         // This is executed before onResume but after the mStagingTask completed, hence no need
+         // to deal with the task.
++        if (bundle && resultCode != RESULT_CANCELED) {
++            int message = data != null && data.getBooleanExtra("XAPK_OBB_FAILED", false)
++                    ? R.string.xapk_obb_failed
++                    : resultCode == RESULT_OK ? R.string.install_done : R.string.install_failed;
++            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
++        }
+         finish();
+     }
+ 
+@@ -92,7 +107,7 @@ public class InstallStaging extends Activity {
+         super.onResume();
+ 
+         // This is the first onResume in a single life of the activity
+-        if (mStagingTask == null) {
++        if (!mLaunched && mStagingTask == null) {
+             // File does not exist, or became invalid
+             if (mStagedFile == null) {
+                 // Create file delayed to be able to show error
+@@ -113,13 +128,17 @@ public class InstallStaging extends Activity {
+     protected void onSaveInstanceState(Bundle outState) {
+         super.onSaveInstanceState(outState);
+ 
+-        outState.putString(STAGED_FILE, mStagedFile.getPath());
++        if (mStagedFile != null) outState.putString(STAGED_FILE, mStagedFile.getPath());
++        outState.putBoolean(LAUNCHED, mLaunched);
+     }
+ 
+     @Override
+     protected void onDestroy() {
+         if (mStagingTask != null) {
+             mStagingTask.cancel(true);
++            if (!mLaunched && mStagingTask.getStatus() == AsyncTask.Status.FINISHED) {
++                XapkArchive.deleteTree(mStagedFile);
++            }
+         }
+ 
+         super.onDestroy();
+@@ -171,6 +190,9 @@ public class InstallStaging extends Activity {
+     }
+ 
+     private final class StagingAsyncTask extends AsyncTask<Uri, Void, Boolean> {
++        private final File mSource = mStagedFile;
++        private File mPrepared;
++
+         @Override
+         protected Boolean doInBackground(Uri... params) {
+             if (params == null || params.length <= 0) {
+@@ -184,18 +206,28 @@ public class InstallStaging extends Activity {
+                     return false;
+                 }
+ 
+-                try (OutputStream out = new FileOutputStream(mStagedFile)) {
++                try (OutputStream out = new FileOutputStream(mSource)) {
+                     byte[] buffer = new byte[4096];
+                     int bytesRead;
++                    long total = 0;
+                     while ((bytesRead = in.read(buffer)) >= 0) {
+                         // Be nice and respond to a cancellation
+                         if (isCancelled()) {
+                             return false;
+                         }
++                        total += bytesRead;
++                        if (total > XapkArchive.MAX_BYTES) throw new IOException("Package too large");
+                         out.write(buffer, 0, bytesRead);
+                     }
+                 }
+-            } catch (IOException | SecurityException e) {
++                mPrepared = mSource;
++                if (XapkArchive.isBundle(mSource)) {
++                    mPrepared = XapkArchive.extract(mSource, getNoBackupFilesDir(), this::isCancelled);
++                    PackageParser.PackageLite pkg = PackageParser.parsePackageLite(mPrepared, 0);
++                    XapkArchive.obbs(mPrepared, pkg.packageName);
++                    mSource.delete();
++                }
++            } catch (IOException | SecurityException | PackageParser.PackageParserException e) {
+                 Log.w(LOG_TAG, "Error staging apk from content URI", e);
+                 return false;
+             }
+@@ -205,17 +237,52 @@ public class InstallStaging extends Activity {
+         @Override
+         protected void onPostExecute(Boolean success) {
+             if (success) {
+-                // Now start the installation again from a file
+-                Intent installIntent = new Intent(getIntent());
+-                installIntent.setClass(InstallStaging.this, PackageInstallerActivity.class);
+-                installIntent.setData(Uri.fromFile(mStagedFile));
+-                installIntent
+-                        .setFlags(installIntent.getFlags() & ~Intent.FLAG_ACTIVITY_FORWARD_RESULT);
+-                installIntent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+-                startActivityForResult(installIntent, 0);
++                mStagedFile = mPrepared;
++                if (new File(mPrepared, "Android/obb").exists()
++                        && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
++                                != PackageManager.PERMISSION_GRANTED) {
++                    requestPermissions(new String[] { Manifest.permission.WRITE_EXTERNAL_STORAGE },
++                            REQUEST_OBB_STORAGE);
++                } else {
++                    launchInstall();
++                }
+             } else {
++                cleanup();
+                 showError();
+             }
+         }
++
++        @Override
++        protected void onCancelled(Boolean success) {
++            cleanup();
++        }
++
++        private void cleanup() {
++            XapkArchive.deleteTree(mPrepared);
++            XapkArchive.deleteTree(mSource);
++        }
++    }
++
++    @Override
++    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
++        super.onRequestPermissionsResult(requestCode, permissions, results);
++        if (requestCode == REQUEST_OBB_STORAGE) {
++            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) launchInstall();
++            else showError();
++        }
++    }
++
++    private void launchInstall() {
++        Intent installIntent = new Intent(getIntent());
++        installIntent.setClass(this, PackageInstallerActivity.class);
++        installIntent.setData(Uri.fromFile(mStagedFile));
++        if (mStagedFile.isDirectory()) {
++            // Keep the whole cluster until InstallInstalling has finished reading it.
++            installIntent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
++        }
++        installIntent.setFlags(installIntent.getFlags() & ~Intent.FLAG_ACTIVITY_FORWARD_RESULT);
++        installIntent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
++        mLaunched = true;
++        startActivityForResult(installIntent, 0);
+     }
+ }
 diff --git a/src/com/android/packageinstaller/InstallStart.java b/src/com/android/packageinstaller/InstallStart.java
-index 80691f28d63e16aa31e4c5a7f18f6a7b4eb34c3c..cd2e2b4ef6da16414072a2717de08e38ef862af1 100644
+index 80691f28d63e16aa31e4c5a7f18f6a7b4eb34c3c..6c948fbed6c5f4ff8907f75cba3cbebf25623b17 100644
 --- a/src/com/android/packageinstaller/InstallStart.java
 +++ b/src/com/android/packageinstaller/InstallStart.java
 @@ -30,6 +30,7 @@ import android.net.Uri;
@@ -20,7 +455,31 @@ index 80691f28d63e16aa31e4c5a7f18f6a7b4eb34c3c..cd2e2b4ef6da16414072a2717de08e38
                      originatingUid, Manifest.permission.REQUEST_INSTALL_PACKAGES)) {
                  Log.e(LOG_TAG, "Requesting uid " + originatingUid + " needs to declare permission "
                          + Manifest.permission.REQUEST_INSTALL_PACKAGES);
-@@ -131,6 +133,9 @@ public class InstallStart extends Activity {
+@@ -92,7 +94,8 @@ public class InstallStart extends Activity {
+         }
+ 
+         Intent nextActivity = new Intent(intent);
+-        nextActivity.setFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
++        nextActivity.setFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT | (intent.getFlags()
++                & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)));
+ 
+         // The the installation source as the nextActivity thinks this activity is the source, hence
+         // set the originating UID and sourceInfo explicitly
+@@ -114,7 +117,12 @@ public class InstallStart extends Activity {
+ 
+                 nextActivity = null;
+             } else {
+-                if (packageUri.getScheme().equals(SCHEME_CONTENT)) {
++                if (SCHEME_CONTENT.equals(packageUri.getScheme())
++                        || XapkArchive.MIME_TYPE.equals(intent.getType())
++                        || "application/x-xapk".equals(intent.getType())
++                        || (packageUri.getLastPathSegment() != null
++                        && packageUri.getLastPathSegment().toLowerCase(java.util.Locale.ROOT)
++                                .endsWith(".xapk"))) {
+                     nextActivity.setClass(this, InstallStaging.class);
+                 } else {
+                     nextActivity.setClass(this, PackageInstallerActivity.class);
+@@ -131,6 +139,9 @@ public class InstallStart extends Activity {
      private boolean declaresAppOpPermission(int uid, String permission) {
          try {
              final String[] packages = mIPackageManager.getAppOpPermissionPackages(permission);
@@ -31,7 +490,7 @@ index 80691f28d63e16aa31e4c5a7f18f6a7b4eb34c3c..cd2e2b4ef6da16414072a2717de08e38
                  try {
                      if (uid == getPackageManager().getPackageUid(packageName, 0)) {
 diff --git a/src/com/android/packageinstaller/PackageInstallerActivity.java b/src/com/android/packageinstaller/PackageInstallerActivity.java
-index 0fc77033881cb80ad210059af51b64a9f0b41b3e..61ea8711b961f9b5baa81d985a49b9f46d4e7631 100644
+index 0fc77033881cb80ad210059af51b64a9f0b41b3e..d6583b7f4fe69508d038edcee8d5408c3fb9b73f 100644
 --- a/src/com/android/packageinstaller/PackageInstallerActivity.java
 +++ b/src/com/android/packageinstaller/PackageInstallerActivity.java
 @@ -41,6 +41,7 @@ import android.os.Build;
@@ -53,3 +512,265 @@ index 0fc77033881cb80ad210059af51b64a9f0b41b3e..61ea8711b961f9b5baa81d985a49b9f4
              initiateInstall();
          } else {
              // Check for unknown sources restriction
+@@ -595,7 +598,8 @@ public class PackageInstallerActivity extends OverlayTouchActivity implements On
+                 mPkgInfo = PackageParser.generatePackageInfo(parsed, null,
+                         PackageManager.GET_PERMISSIONS, 0, 0, null,
+                         new PackageUserState());
+-                mAppSnippet = PackageUtil.getAppSnippet(this, mPkgInfo.applicationInfo, sourceFile);
++                mAppSnippet = PackageUtil.getAppSnippet(this, mPkgInfo.applicationInfo,
++                        sourceFile.isDirectory() ? new File(parsed.baseCodePath) : sourceFile);
+             } break;
+ 
+             default: {
+diff --git a/src/com/android/packageinstaller/PackageUtil.java b/src/com/android/packageinstaller/PackageUtil.java
+index 0db09e886ba4b82da97a46f47acdb17fb6452bb5..47d2a9782522749a6ad6e9280c1cb8e6a84ae149 100644
+--- a/src/com/android/packageinstaller/PackageUtil.java
++++ b/src/com/android/packageinstaller/PackageUtil.java
+@@ -146,7 +146,19 @@ public class PackageUtil {
+      */
+     public static AppSnippet getAppSnippet(
+             Activity pContext, ApplicationInfo appInfo, File sourceFile) {
+-        final String archiveFilePath = sourceFile.getAbsolutePath();
++        String archiveFilePath = sourceFile.getAbsolutePath();
++        if (sourceFile.isDirectory()) {
++            // An uninstalled cluster can have a null ApplicationInfo.sourceDir.
++            // Resolve its base APK from the cluster, not installed-app metadata.
++            try {
++                archiveFilePath = PackageParser.parsePackageLite(sourceFile, 0).baseCodePath;
++            } catch (PackageParser.PackageParserException e) {
++                Log.w(LOG_TAG, "Cannot resolve staged base APK for app snippet", e);
++                return new AppSnippet(appInfo.nonLocalizedLabel != null
++                        ? appInfo.nonLocalizedLabel : appInfo.packageName,
++                        pContext.getPackageManager().getDefaultActivityIcon());
++            }
++        }
+         Resources pRes = pContext.getResources();
+         AssetManager assmgr = new AssetManager();
+         assmgr.addAssetPath(archiveFilePath);
+diff --git a/src/com/android/packageinstaller/TemporaryFileManager.java b/src/com/android/packageinstaller/TemporaryFileManager.java
+index 45ac69cf32aedcc0109a87ac8a8990261a7d0ff7..efca8a9b24a94853d00b183259ad1af90d0fd9aa 100644
+--- a/src/com/android/packageinstaller/TemporaryFileManager.java
++++ b/src/com/android/packageinstaller/TemporaryFileManager.java
+@@ -82,6 +82,10 @@ public class TemporaryFileManager extends BroadcastReceiver {
+             File fileOnBoot = filesOnBoot[i];
+ 
+             if (systemBootTime > fileOnBoot.lastModified()) {
++                if (fileOnBoot.isDirectory() && fileOnBoot.getName().startsWith("xapk-")) {
++                    XapkArchive.deleteTree(fileOnBoot);
++                    continue;
++                }
+                 boolean wasDeleted = fileOnBoot.delete();
+                 if (!wasDeleted) {
+                     Log.w(LOG_TAG, "Could not delete " + fileOnBoot.getName() + " onBoot");
+diff --git a/src/com/android/packageinstaller/XapkArchive.java b/src/com/android/packageinstaller/XapkArchive.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f188f22ce2a256ccefcac6010186ec7a85bc3bd
+--- /dev/null
++++ b/src/com/android/packageinstaller/XapkArchive.java
+@@ -0,0 +1,206 @@
++/* Copyright (C) 2026; SPDX-License-Identifier: Apache-2.0 */
++package com.android.packageinstaller;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.InterruptedIOException;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Enumeration;
++import java.util.List;
++import java.util.Locale;
++import java.util.regex.Pattern;
++import java.util.zip.CRC32;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipFile;
++
++/** Bounded, private staging for XAPK; Android's package parser remains authoritative. */
++final class XapkArchive {
++    static final String MIME_TYPE = "application/xapk";
++    static final long MAX_BYTES = 4L * 1024 * 1024 * 1024;
++    private static final int MAX_ENTRIES = 4096;
++    private static final int MAX_APKS = 128;
++
++    interface Cancellation { boolean isCancelled(); }
++
++    static boolean isBundle(File file) throws IOException {
++        try (ZipFile zip = new ZipFile(file)) {
++            if (zip.getEntry("AndroidManifest.xml") != null) return false;
++            Enumeration<? extends ZipEntry> entries = zip.entries();
++            int count = 0;
++            while (entries.hasMoreElements()) {
++                if (++count > MAX_ENTRIES) throw new IOException("Too many archive entries");
++                if (entries.nextElement().getName().toLowerCase(Locale.ROOT).endsWith(".apk")) {
++                    return true;
++                }
++            }
++            return false;
++        }
++    }
++
++    static File extract(File archive, File parent, Cancellation cancel) throws IOException {
++        File directory = File.createTempFile("xapk-", ".tmp", parent);
++        if (!directory.delete() || !directory.mkdir()) throw new IOException("Cannot stage XAPK");
++        boolean success = false;
++        try (ZipFile zip = new ZipFile(archive)) {
++            Enumeration<? extends ZipEntry> entries = zip.entries();
++            int count = 0, apks = 0;
++            long total = 0;
++            java.util.HashSet<String> names = new java.util.HashSet<>();
++            while (entries.hasMoreElements()) {
++                checkCancelled(cancel);
++                if (++count > MAX_ENTRIES) throw new IOException("Too many archive entries");
++                ZipEntry entry = entries.nextElement();
++                String name = entry.getName();
++                validatePath(name);
++                if (!names.add(name)) throw new IOException("Duplicate archive entry");
++                if (entry.isDirectory()) continue;
++                File output;
++                if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
++                    if (++apks > MAX_APKS) throw new IOException("Too many APKs");
++                    output = new File(directory, "part-" + apks + ".apk");
++                } else if (name.toLowerCase(Locale.ROOT).endsWith(".obb")) {
++                    if (!name.startsWith("Android/obb/")) {
++                        throw new IOException("Unsupported OBB location");
++                    }
++                    output = new File(directory, name);
++                } else {
++                    // JSON metadata and artwork are untrusted and unnecessary for installation.
++                    continue;
++                }
++                if (!output.getParentFile().isDirectory()
++                        && !output.getParentFile().mkdirs()) throw new IOException("Cannot stage data");
++                CRC32 crc = new CRC32();
++                long size = 0;
++                try (InputStream in = zip.getInputStream(entry);
++                        FileOutputStream out = new FileOutputStream(output)) {
++                    byte[] buffer = new byte[64 * 1024];
++                    int read;
++                    while ((read = in.read(buffer)) != -1) {
++                        checkCancelled(cancel);
++                        if (read > MAX_BYTES - total) throw new IOException("XAPK is too large");
++                        total += read;
++                        size += read;
++                        out.write(buffer, 0, read);
++                        crc.update(buffer, 0, read);
++                    }
++                }
++                if (size != entry.getSize() || crc.getValue() != entry.getCrc()) {
++                    throw new IOException("Damaged XAPK entry");
++                }
++            }
++            if (apks == 0) throw new IOException("No APK in XAPK");
++            success = true;
++            return directory;
++        } finally {
++            if (!success) deleteTree(directory);
++        }
++    }
++
++    private static void validatePath(String path) throws IOException {
++        if (path.isEmpty() || path.startsWith("/") || path.indexOf('\\') >= 0
++                || path.indexOf(':') >= 0 || path.indexOf('\0') >= 0) {
++            throw new IOException("Invalid archive path");
++        }
++        for (String part : path.split("/")) {
++            if (part.equals("..") || part.equals(".") || part.isEmpty()) {
++                throw new IOException("Invalid archive path");
++            }
++        }
++    }
++
++    static File[] apks(File source) throws IOException {
++        if (!source.isDirectory()) return new File[] { source };
++        File[] files = source.listFiles((dir, name) -> name.endsWith(".apk"));
++        if (files == null || files.length == 0) throw new IOException("No staged APK");
++        Arrays.sort(files);
++        return files;
++    }
++
++    static File[] obbs(File source, String packageName) throws IOException {
++        File root = new File(source, "Android/obb");
++        if (!root.exists()) return new File[0];
++        File[] packages = root.listFiles();
++        if (packages == null || packages.length != 1
++                || !packages[0].getName().equals(packageName) || !packages[0].isDirectory()) {
++            throw new IOException("OBB package does not match APK");
++        }
++        File[] files = packages[0].listFiles();
++        if (files == null) throw new IOException("Cannot read OBB files");
++        Pattern name = Pattern.compile("(?:main|patch)\\.[0-9]+\\."
++                + Pattern.quote(packageName) + "\\.obb");
++        for (File file : files) {
++            if (!file.isFile() || !name.matcher(file.getName()).matches()) {
++                throw new IOException("Unsupported OBB filename");
++            }
++        }
++        return files;
++    }
++
++    /** Publish expansion data only after APK installation succeeds. Existing data rolls back on IO error. */
++    static void installObbs(File source, String packageName, File externalRoot) throws IOException {
++        File[] files = obbs(source, packageName);
++        if (files.length == 0) return;
++        File target = new File(externalRoot, "Android/obb/" + packageName);
++        if (!target.getCanonicalPath().equals(externalRoot.getCanonicalPath()
++                + "/Android/obb/" + packageName)) throw new IOException("Invalid OBB destination");
++        if (!target.isDirectory() && !target.mkdirs()) throw new IOException("Cannot create OBB folder");
++        List<File> temporary = new ArrayList<>();
++        List<File> backups = new ArrayList<>();
++        int published = 0;
++        boolean success = false;
++        try {
++            for (File file : files) {
++                File outFile = File.createTempFile("xapk-", ".pending", target);
++                temporary.add(outFile);
++                try (InputStream in = new FileInputStream(file);
++                        FileOutputStream out = new FileOutputStream(outFile)) {
++                    byte[] buffer = new byte[64 * 1024];
++                    int read;
++                    while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
++                    out.getFD().sync();
++                }
++            }
++            for (int i = 0; i < files.length; i++) {
++                File destination = new File(target, files[i].getName());
++                if (!destination.getCanonicalPath().equals(target.getCanonicalPath()
++                        + "/" + files[i].getName())) throw new IOException("Invalid OBB destination");
++                File backup = null;
++                if (destination.exists()) {
++                    backup = File.createTempFile("xapk-", ".backup", target);
++                    if (!backup.delete() || !destination.renameTo(backup)) {
++                        throw new IOException("Cannot replace OBB");
++                    }
++                }
++                backups.add(backup);
++                if (!temporary.get(i).renameTo(destination)) throw new IOException("Cannot publish OBB");
++                published++;
++            }
++            success = true;
++        } finally {
++            if (!success) {
++                for (int i = 0; i < published; i++) new File(target, files[i].getName()).delete();
++                for (int i = 0; i < backups.size(); i++) {
++                    if (backups.get(i) != null) backups.get(i).renameTo(new File(target, files[i].getName()));
++                }
++            } else {
++                for (File backup : backups) if (backup != null) backup.delete();
++            }
++            for (File file : temporary) file.delete();
++        }
++    }
++
++    static void deleteTree(File file) {
++        if (file == null) return;
++        File[] children = file.listFiles();
++        if (children != null) for (File child : children) deleteTree(child);
++        file.delete();
++    }
++
++    private static void checkCancelled(Cancellation cancel) throws InterruptedIOException {
++        if (cancel.isCancelled()) throw new InterruptedIOException("XAPK staging cancelled");
++    }
++}

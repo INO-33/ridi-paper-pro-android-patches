@@ -4128,6 +4128,158 @@ index 921917c66a7f4c3beccb0cc09bb9db39e49108a9..2f0907234c088c12485e8fd886eba4bc
          } else {
              onBindViewHolder(holder, position);
          }
+diff --git a/src/com/android/documentsui/files/ActionHandler.java b/src/com/android/documentsui/files/ActionHandler.java
+index 71002ec776298907fdb1655a1cc93b80b67624d9..f95d656b2893f7e0368ba9addb2ab88a7622919a 100644
+--- a/src/com/android/documentsui/files/ActionHandler.java
++++ b/src/com/android/documentsui/files/ActionHandler.java
+@@ -26,6 +26,8 @@ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.net.Uri;
++import android.os.Environment;
++import android.os.StrictMode;
+ import android.provider.DocumentsContract;
+ import android.util.Log;
+ import android.view.DragEvent;
+@@ -49,6 +51,7 @@ import com.android.documentsui.base.DocumentStack;
+ import com.android.documentsui.base.Features;
+ import com.android.documentsui.base.Lookup;
+ import com.android.documentsui.base.MimeTypes;
++import com.android.documentsui.base.Providers;
+ import com.android.documentsui.base.RootInfo;
+ import com.android.documentsui.base.Shared;
+ import com.android.documentsui.base.State;
+@@ -67,6 +70,7 @@ import com.android.documentsui.services.FileOperations;
+ import com.android.documentsui.ui.DialogController;
+ import com.android.internal.annotations.VisibleForTesting;
+ 
++import java.io.File;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.concurrent.Executor;
+@@ -486,18 +490,23 @@ public class ActionHandler<T extends Activity & Addons> extends AbstractActionHa
+             return;
+         }
+ 
+-        Intent intent = Intent.createChooser(buildViewIntent(doc), null);
++        Intent viewIntent = buildViewIntent(doc);
++        Intent intent = Intent.createChooser(viewIntent, null);
+         if (Features.OMC_RUNTIME) {
+             intent.putExtra(Intent.EXTRA_AUTO_LAUNCH_SINGLE_CHOICE, false);
+         }
+         try {
+-            mActivity.startActivity(intent);
++            startViewActivity(intent, viewIntent.getData());
+         } catch (ActivityNotFoundException e) {
+             mDialogs.showNoApplicationFound();
+         }
+     }
+ 
+     private void onDocumentPicked(DocumentInfo doc, @ViewType int type, @ViewType int fallback) {
++        if (isXapk(doc) && !doc.isPartial() && !doc.isInArchive()) {
++            viewDocument(doc);
++            return;
++        }
+         if (doc.isContainer()) {
+             openContainerDocument(doc);
+             return;
+@@ -572,7 +581,7 @@ public class ActionHandler<T extends Activity & Addons> extends AbstractActionHa
+         }
+ 
+         try {
+-            mActivity.startActivity(intent);
++            startViewActivity(intent, intent.getData());
+             return true;
+         } catch (ActivityNotFoundException e) {
+             mDialogs.showNoApplicationFound();
+@@ -658,6 +667,12 @@ public class ActionHandler<T extends Activity & Addons> extends AbstractActionHa
+     private Intent buildViewIntent(DocumentInfo doc) {
+         Intent intent = new Intent(Intent.ACTION_VIEW);
+         intent.setDataAndType(doc.derivedUri, doc.mimeType);
++        if (isXapk(doc)) {
++            // Providers often report XAPK as ZIP or octet-stream. Route by filename.
++            intent.setDataAndType(doc.derivedUri, "application/xapk");
++            intent.setClassName("com.android.packageinstaller",
++                    "com.android.packageinstaller.InstallStart");
++        }
+ 
+         // Downloads has traditionally added the WRITE permission
+         // in the TrampolineActivity. Since this behavior is long
+@@ -670,9 +685,74 @@ public class ActionHandler<T extends Activity & Addons> extends AbstractActionHa
+         }
+         intent.setFlags(flags);
+ 
++        // RIDI E70Q10: readers such as Moon+ Reader copy any content:// document
++        // into Download and open the copy. Hand them the real path for local
++        // storage files, as file managers did before Android 7. Packages keep
++        // content:// because PackageInstaller rejects file:// from N+ apps.
++        if (!isXapk(doc) && !MimeTypes.isApkType(doc.mimeType)) {
++            File file = localStorageFile(doc);
++            if (file != null) {
++                intent.setDataAndType(Uri.fromFile(file), intent.getType());
++            }
++        }
++
+         return intent;
+     }
+ 
++    /**
++     * Path behind an ExternalStorageProvider document: "primary:<rel>" is the
++     * user's primary storage, "home:<rel>" its Documents folder and
++     * "<fsUuid>:<rel>" a public volume mounted at /storage/<fsUuid>.
++     * Returns null for anything else so the content:// URI is kept.
++     */
++    private static @Nullable File localStorageFile(DocumentInfo doc) {
++        if (!Providers.AUTHORITY_STORAGE.equals(doc.authority) || doc.documentId == null
++                || doc.isDirectory() || doc.isInArchive()) {
++            return null;
++        }
++        final int split = doc.documentId.indexOf(':');
++        if (split <= 0) {
++            return null;
++        }
++        final String root = doc.documentId.substring(0, split);
++        final String path = doc.documentId.substring(split + 1);
++        if (path.isEmpty() || path.startsWith("/") || path.contains("..")) {
++            return null;
++        }
++        final File base;
++        if ("primary".equals(root)) {
++            base = Environment.getExternalStorageDirectory();
++        } else if ("home".equals(root)) {
++            base = Environment.getExternalStoragePublicDirectory(
++                    Environment.DIRECTORY_DOCUMENTS);
++        } else if (root.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9a-fA-F-]{8,36}")) {
++            base = new File("/storage", root);
++        } else {
++            return null;
++        }
++        return new File(base, path);
++    }
++
++    /** Starts a view/chooser intent whose data may be a file:// URI. */
++    private void startViewActivity(Intent intent, @Nullable Uri data) {
++        if (data == null || !"file".equals(data.getScheme())) {
++            mActivity.startActivity(intent);
++            return;
++        }
++        // Targeting N+ makes file:// exposure fatal; allow it for this launch only.
++        StrictMode.disableDeathOnFileUriExposure();
++        try {
++            mActivity.startActivity(intent);
++        } finally {
++            StrictMode.enableDeathOnFileUriExposure();
++        }
++    }
++
++    private static boolean isXapk(DocumentInfo doc) {
++        return !doc.isDirectory() && doc.displayName != null
++                && doc.displayName.toLowerCase(java.util.Locale.ROOT).endsWith(".xapk");
++    }
++
+     @Override
+     public void showInspector(Selection selected, Context context) {
+         assert(selected.size() == 1);
 diff --git a/src/com/android/documentsui/files/FilesActivity.java b/src/com/android/documentsui/files/FilesActivity.java
 index a29bc58fec09a2c55c92c189799c07691165348e..7569daac6b5f220f37e9ca8130540eeaacd2dedd 100644
 --- a/src/com/android/documentsui/files/FilesActivity.java
