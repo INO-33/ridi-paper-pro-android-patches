@@ -1,5 +1,5 @@
 {
-  "checkpoint": "checkpoint-20261122",
+  "checkpoint": "checkpoint-20261204",
   "projects": [
     {
       "path": "build/make",
@@ -10,7 +10,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "f19548e8ce4971595bec3c71f1a7691fc670c380",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_BUILD_MAKE",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "ff61ab0852a6f83ae0002d48f9a2597ab50703ae"
     },
     {
@@ -22,7 +22,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "a9aa47ee38e6a9ba4af0194702b0d4e365c3c634",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_DEVICE_FSL",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "c185d8c8421e95bb5399b4947c631ae937738ff1"
     },
     {
@@ -34,7 +34,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "0c8540f0d52ab6f78eeea2e97d29f9ea42e07157",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_DEVICE_GENERIC_GOLDFISH",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "dd829b110e4f16f028824ec1c064fa067391427d"
     },
     {
@@ -46,8 +46,18 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "feac83cc7d14390897c40fc9977d6d17895015ed",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_DEVICE_GENERIC_GOLDFISH_OPENGL",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "fa3e9d102a7358a6e5bcd15db8015db6b7fcacd7"
+    },
+    {
+      "path": "external/e2fsprogs",
+      "base_commit": "b33ead9838f0ab6eedbf98ab04faef80cd024722",
+      "patch": "patches/external/e2fsprogs.patch",
+      "gitlink_targets": {},
+      "result_tree": "cfcaa1d3aa2b8c884873b3b1bf805ab22fe2ffab",
+      "patch_sha256": "a3ae7b00dc35bd2a6cf4969c2e97fae967d7ce2a46e4621312e4d242286d7f43",
+      "source_checkpoint": "2026-12-04",
+      "original_working_head": "b33ead9838f0ab6eedbf98ab04faef80cd024722"
     },
     {
       "path": "external/mesa3d",
@@ -58,7 +68,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "b6a48efa5d6ea4e40662dceda8cae96f3bdf22ea",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_EXTERNAL_MESA3D",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "6a1748b81a7d4e6840a2f27b257c9b33acd37f1e"
     },
     {
@@ -70,19 +80,19 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "3df487acd3131c8f15ab8906a630caf639bcade3",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_FRAMEWORKS_AV",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "15f1cf87b9cea79a4c43214ffc8a54d92dbd31c6"
     },
     {
       "path": "frameworks/base",
       "base_commit": "4528b036f17eb07e63b45fe32a8322144445d626",
-      "result_tree": "ae4b10d41e8f9cd4dc056d562447335c4ac8c5df",
+      "result_tree": "194e9477b44628d675107ad456f31dc8f5fd923d",
       "patch": "patches/frameworks/base.patch",
-      "patch_sha256": "ab609adaa0afae596cad72d69adc08bc3c256b4568bd98b01eb626d613080f96",
+      "patch_sha256": "04257c7a20122c2c43d1c5eaf0a34fb78a8ddf93bafae7d372797f4828e20cfb",
       "gitlink_targets": {},
       "previous_snapshot_commit": "b0b3c1f6463731b3b010ad88f755f1614f9e9271",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_FRAMEWORKS_BASE",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "4528b036f17eb07e63b45fe32a8322144445d626"
     },
     {
@@ -94,20 +104,30 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "14c74fc07ecd983cb64706db8d02ba83edae07fe",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_FRAMEWORKS_NATIVE",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "4ae65045f7de29ef373551642b0901386382f905"
     },
     {
       "path": "frameworks/opt/net/wifi",
       "base_commit": "234b77a1f961f8f8110f84dd272f1739452ac442",
-      "result_tree": "52d62d117145bac4a3fb87a6ab440f7f39afd16d",
+      "result_tree": "510789b746f9b4be58e802cd80a79a551206a1f4",
       "patch": "patches/frameworks/opt/net/wifi.patch",
-      "patch_sha256": "74824dc413206c51fa9fb7b2116e49dc41a1003f5f9e45d253420dec205bdf30",
+      "patch_sha256": "2388bf822e0aaa41191b2f41479e91da10f6cf93468305c1a6a2ffcb3ffd9550",
       "gitlink_targets": {},
       "previous_snapshot_commit": "3a565ebeed62339d246c35c32e8cf86f38771a15",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_FRAMEWORKS_OPT_NET_WIFI",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "234b77a1f961f8f8110f84dd272f1739452ac442"
+    },
+    {
+      "path": "hardware/interfaces",
+      "base_commit": "39d5d150d9ebbc71a6cdc8a06f8c8e646806bf04",
+      "patch": "patches/hardware/interfaces.patch",
+      "gitlink_targets": {},
+      "result_tree": "3c7fde843596690a2edbabcee2e82ee35727b039",
+      "patch_sha256": "4ac6b82c8a33be5d3f6d1997a89487399ba5b1fe3c073728da4ad18c352f8e29",
+      "source_checkpoint": "2026-12-04",
+      "original_working_head": "39d5d150d9ebbc71a6cdc8a06f8c8e646806bf04"
     },
     {
       "path": "hardware/libhardware",
@@ -118,7 +138,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "e87e98bd2b76b8105b89b0aa150691bbd4548cd8",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_HARDWARE_LIBHARDWARE",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "cc54b59f364f8d2321c19ee4d2e2a42bbd4f45df"
     },
     {
@@ -130,7 +150,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "4f412c0c159d94e546a537f7a0b8fe889c2b8e2f",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PACKAGES_APPS_BROWSER2",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "ca271c7361bbaafd6c8e860816836a14274a77b0"
     },
     {
@@ -142,7 +162,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "b02b4e7f2dfc98394bc6c736eec966c772358525",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PACKAGES_APPS_DOCUMENTSUI",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "7269dcd95f5776b13c9c6f6ee7a8f81613f306d8"
     },
     {
@@ -154,19 +174,19 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "a26d4443bd9ac789c72d62292cf881ffec1ddd36",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PACKAGES_APPS_PACKAGEINSTALLER",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "32364fac2102b3c224cc4e8d6b50e3cafb4376a3"
     },
     {
       "path": "packages/apps/Settings",
       "base_commit": "5c3a63546bbd4d82a126ee15579419e898cbd574",
-      "result_tree": "ec80db0bc1224c3a6c5fcfec1fbe0b4886e7bb8f",
+      "result_tree": "3ca8e22abb6b1e7b7c7d34042fb93d120878f3b8",
       "patch": "patches/packages/apps/Settings.patch",
-      "patch_sha256": "aa80f3320cf24465c6e9ea3be283e96a4c4a26abb633ad8147538d4f2dc956f2",
+      "patch_sha256": "7ea2f17ec8be71bcb39d7048ddee0b49c3af9f3815b19c7104119cb8063a2db7",
       "gitlink_targets": {},
       "previous_snapshot_commit": "335dbf032d2c648c13aded1f3df8c9ae7e7bcf65",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PACKAGES_APPS_SETTINGS",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "5c3a63546bbd4d82a126ee15579419e898cbd574"
     },
     {
@@ -178,7 +198,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "ee6bbf6d9f93dec0d1de7a54d4034ec14f11a792",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PACKAGES_INPUTMETHODS_LATINIME",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "6c71275ff34bff8443473c39c23c27feed54c10c"
     },
     {
@@ -188,7 +208,7 @@
       "gitlink_targets": {},
       "result_tree": "6499502ad2758a51dcfc69055ffc189d396a0dc6",
       "patch_sha256": "950597c06594a93020f86cb13216084f91b7d4c87c04911bcba267742c546ff4",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "ca079d0abf7d47fa5894cf6917af8a3628d339fb"
     },
     {
@@ -200,7 +220,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "52e7452abf5071ba06fe7b4dfb932d76cc79cd08",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PREBUILTS_CLANG_HOST_LINUX_X86",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "0cc142357b48a5c4d7a8b19c9db0c53eef2f4491"
     },
     {
@@ -212,7 +232,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "152af4a68a8074a84d1ffd3f5da1340d43504783",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PREBUILTS_GCC_LINUX_X86_ARM_ARM_LINUX_ANDROIDEABI_4.9",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "d912247d868e39b5e3d8686009ffa0306388d6ef"
     },
     {
@@ -224,7 +244,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "c3ca4c3a8d732cd06125262ec91aef1c8c1e60a4",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_PREBUILTS_GCC_LINUX_X86_X86_X86_64_LINUX_ANDROID_4.9",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "8dc419f50440127c6cad7d785365d71a89e8bdff"
     },
     {
@@ -236,19 +256,19 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "ea4fe29e91059523fc55a2a8b4e5e271b6d25cea",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_SYSTEM_CONNECTIVITY_WIFICOND",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "e43b517aecf45efb556d2c9365a9f1fbe0275ed8"
     },
     {
       "path": "system/core",
       "base_commit": "ecf3b37464200f7d8a9f355d7e1f7b4ff96fd72c",
-      "result_tree": "b192a71637534dd5cbadb56a7e6e20c4af140809",
+      "result_tree": "38f29258989b01649e0337b1b2e399544ee2d612",
       "patch": "patches/system/core.patch",
-      "patch_sha256": "d16a644c929960738524b8f77c5fc4807f1c4a5ce1cc65ff6b1ca5281e5d7ae3",
+      "patch_sha256": "9ca201d9a14726b3da99c7984026b0bad85a1e1cb195d3639dcb980a67d7a407",
       "gitlink_targets": {},
       "previous_snapshot_commit": "e497c34cc596f477a86180d66cab6556a4081e6e",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_SYSTEM_CORE",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "ecf3b37464200f7d8a9f355d7e1f7b4ff96fd72c"
     },
     {
@@ -258,20 +278,30 @@
       "gitlink_targets": {},
       "result_tree": "b21399a4aaa016495bc44ffd81dfe89720d9f031",
       "patch_sha256": "e57d4b303d9bbbd3d2121bd9e9fba46f7b3a5cc9bf4d44c8f706a52990c790c8",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "7fecd108f601c71f0bb8326bfaf5f747138a05a3"
     },
     {
       "path": "system/sepolicy",
       "base_commit": "d01ada892433d084c10c6798520d78504514c5d8",
-      "result_tree": "d76c17cb214dedd7749abf8091aa0d7725469d8d",
+      "result_tree": "fab7d139b0223d0ba3072986315328b23292a322",
       "patch": "patches/system/sepolicy.patch",
-      "patch_sha256": "b3484d4fdd2ed1978adbd319a43821a6c9b925fab3cf72562c60790a902083ea",
+      "patch_sha256": "53ad548316ffe6bc830f0ebbcf6644491994eb0f5c7a825702a97958c583582b",
       "gitlink_targets": {},
       "previous_snapshot_commit": "76357ead7b805b18860c71afa4a907a18129bdcf",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_SYSTEM_SEPOLICY",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "d01ada892433d084c10c6798520d78504514c5d8"
+    },
+    {
+      "path": "system/vold",
+      "base_commit": "ba9e8c7368c6800d7b4df22e67c5b35c505a08d1",
+      "patch": "patches/system/vold.patch",
+      "gitlink_targets": {},
+      "result_tree": "09fcde8e4e5bc94bf0ae6aa327329f805a45ec14",
+      "patch_sha256": "c7151a0615d79d3186c2e1ba03b42a985e852c2ab154130acf3cc265819609f4",
+      "source_checkpoint": "2026-12-04",
+      "original_working_head": "ba9e8c7368c6800d7b4df22e67c5b35c505a08d1"
     },
     {
       "path": "vendor/nxp-opensource/imx",
@@ -282,7 +312,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "d8f8ed62721ca686620721245527817773c1a936",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_VENDOR_NXP_OPENSOURCE_IMX",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "c6fa3c07d2c5f64027f99a93777e8bce7e88267f"
     },
     {
@@ -294,7 +324,7 @@
       "gitlink_targets": {},
       "previous_snapshot_commit": "f3afe5200f803317b828cd4adccd88db845433b1",
       "archived_provenance_repository": "INO-33/RIDI_ANDROID8_VENDOR_NXP_OPENSOURCE_IMX_LIB",
-      "source_checkpoint": "2026-11-22",
+      "source_checkpoint": "2026-12-04",
       "original_working_head": "67083e1999d5baa90d7141d84bb866ec8a7cfa90"
     }
   ],

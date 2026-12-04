@@ -67,7 +67,7 @@ index 9605e6ec07b9d0ecd61f44f8e8da1e416f1a1594..8a7596f031cb5b1ef740ef5b945668b3
              adb_close(fd);
              return;
 diff --git a/libcutils/fs_config.cpp b/libcutils/fs_config.cpp
-index c39071cb07819df0efb95c8cf93def36482d766d..0663ab2f1e04de037cb3c623dc58a6e240e00714 100644
+index c39071cb07819df0efb95c8cf93def36482d766d..4146cf20b108f14da6ebd074b3b9766b049f0b02 100644
 --- a/libcutils/fs_config.cpp
 +++ b/libcutils/fs_config.cpp
 @@ -167,6 +167,7 @@ static const struct fs_path_config android_files[] = {
@@ -78,6 +78,18 @@ index c39071cb07819df0efb95c8cf93def36482d766d..0663ab2f1e04de037cb3c623dc58a6e2
  
      // the following files have enhanced capabilities and ARE included
      // in user builds.
+@@ -196,8 +197,10 @@ static const struct fs_path_config android_files[] = {
+                                               "vendor/bin/hw/android.hardware.bluetooth@1.0-service" },
+ 
+     // Support wifi_hal_legacy administering a network interface.
++    // E70Q10: CAP_SYS_MODULE lets the HAL insmod/rmmod 8189fs on Wi-Fi on/off.
+     { 00755, AID_WIFI,      AID_WIFI,      CAP_MASK_LONG(CAP_NET_ADMIN) |
+-                                           CAP_MASK_LONG(CAP_NET_RAW),
++                                           CAP_MASK_LONG(CAP_NET_RAW) |
++                                           CAP_MASK_LONG(CAP_SYS_MODULE),
+                                               "vendor/bin/hw/android.hardware.wifi@1.0-service" },
+ 
+     // A non-privileged zygote that spawns isolated processes for web rendering.
 diff --git a/libpixelflinger/scanline.cpp b/libpixelflinger/scanline.cpp
 index c6cf5bffe82c283c17f000234a706ad5abd398cb..c83ae187b821d400ed2cdc4abc4f0ddd764047eb 100644
 --- a/libpixelflinger/scanline.cpp

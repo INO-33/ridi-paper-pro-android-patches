@@ -6682,10 +6682,10 @@ index 0000000000000000000000000000000000000000..2b86798ddd577040150cff0934a2db65
 +}
 diff --git a/src/com/android/settings/ridi/RidiDetailSettingsActivity.java b/src/com/android/settings/ridi/RidiDetailSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..91809a17df7bc9746487b34fabeb36ed242e3295
+index 0000000000000000000000000000000000000000..2899509cba38e57794d963eb39370df8b3a9eb26
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiDetailSettingsActivity.java
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,660 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -6710,7 +6710,12 @@ index 0000000000000000000000000000000000000000..91809a17df7bc9746487b34fabeb36ed
 +import android.os.Build;
 +import android.os.Bundle;
 +import android.os.Environment;
++import android.os.AsyncTask;
 +import android.os.StatFs;
++import android.os.storage.DiskInfo;
++import android.os.storage.StorageEventListener;
++import android.os.storage.StorageManager;
++import android.os.storage.VolumeInfo;
 +import android.provider.Settings;
 +import android.text.TextUtils;
 +import android.text.format.DateFormat;
@@ -6773,10 +6778,28 @@ index 0000000000000000000000000000000000000000..91809a17df7bc9746487b34fabeb36ed
 +    }
 +
 +    @Override
++    protected void onPause() {
++        super.onPause();
++        if (MODE_STORAGE.equals(mMode)) {
++            final StorageManager sm = getSystemService(StorageManager.class);
++            if (sm != null) {
++                sm.unregisterListener(mStorageListener);
++            }
++        }
++    }
++
++    @Override
 +    protected void onResume() {
 +        super.onResume();
 +        overridePendingTransition(0, 0);
++        if (MODE_STORAGE.equals(mMode)) {
++            final StorageManager sm = getSystemService(StorageManager.class);
++            if (sm != null) {
++                sm.registerListener(mStorageListener);
++            }
++        }
 +        if (mHasResumed && mList != null && (MODE_APPS.equals(mMode)
++                || MODE_STORAGE.equals(mMode)
 +                || MODE_NOTIFICATIONS.equals(mMode)
 +                || MODE_DEVELOPER.equals(mMode)
 +                || MODE_APP_DETAIL.equals(mMode))) {
@@ -6900,12 +6923,101 @@ index 0000000000000000000000000000000000000000..91809a17df7bc9746487b34fabeb36ed
 +    private List<Row> storageRows() {
 +        final List<Row> rows = new ArrayList<>();
 +        addStorageRow(rows, "내부 저장소", Environment.getDataDirectory());
-+        final File external = Environment.getExternalStorageDirectory();
-+        if (Environment.isExternalStorageRemovable(external)) {
-+            addStorageRow(rows, "SD 카드", external);
++        // The removable card is a vold public volume (/storage/<uuid>), not the
++        // emulated primary storage that Environment.getExternalStorageDirectory()
++        // returns, so list the real SD volumes and offer eject/mount for each.
++        final StorageManager sm = getSystemService(StorageManager.class);
++        if (sm != null) {
++            for (VolumeInfo vol : sm.getVolumes()) {
++                final DiskInfo disk = vol.getDisk();
++                if (vol.getType() != VolumeInfo.TYPE_PUBLIC || disk == null || !disk.isSd()) {
++                    continue;
++                }
++                addSdRows(rows, vol);
++            }
 +        }
 +        return rows;
 +    }
++
++    private void addSdRows(List<Row> rows, VolumeInfo vol) {
++        final String id = vol.getId();
++        final int state = vol.getState();
++        if (state == VolumeInfo.STATE_MOUNTED || state == VolumeInfo.STATE_MOUNTED_READ_ONLY) {
++            final File path = vol.getPath();
++            if (path != null) {
++                addStorageRow(rows, "SD 카드", path);
++            }
++            rows.add(new Row(getDrawable(R.drawable.ridi_icon_storage), "SD 카드 꺼내기",
++                    "안전하게 마운트를 해제한 뒤 카드를 빼세요", true,
++                    () -> confirmEject(id)));
++        } else if (state == VolumeInfo.STATE_CHECKING || state == VolumeInfo.STATE_EJECTING) {
++            rows.add(new Row(getDrawable(R.drawable.ridi_icon_storage), "SD 카드",
++                    state == VolumeInfo.STATE_CHECKING ? "확인 중…" : "꺼내는 중…", false, null));
++        } else if (state == VolumeInfo.STATE_UNMOUNTED) {
++            rows.add(new Row(getDrawable(R.drawable.ridi_icon_storage), "SD 카드 마운트",
++                    "마운트 해제됨 · 눌러서 다시 사용", true, () -> runVolumeOp(id, true)));
++        } else {
++            rows.add(new Row(getDrawable(R.drawable.ridi_icon_storage), "SD 카드",
++                    state == VolumeInfo.STATE_UNMOUNTABLE
++                            ? "사용할 수 없는 카드 (지원하지 않는 형식)" : "사용할 수 없음",
++                    false, null));
++        }
++    }
++
++    private void confirmEject(String volumeId) {
++        new AlertDialog.Builder(this)
++                .setTitle("SD 카드 꺼내기")
++                .setMessage("SD 카드의 마운트를 해제할까요? 해제한 뒤 카드를 빼면 됩니다.")
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton("꺼내기", (dialog, which) -> runVolumeOp(volumeId, false))
++                .show();
++    }
++
++    /** vold mount/unmount block until done, so never call them on the UI thread. */
++    private void runVolumeOp(String volumeId, boolean mount) {
++        final StorageManager sm = getSystemService(StorageManager.class);
++        if (sm == null) {
++            return;
++        }
++        Toast.makeText(this, mount ? "SD 카드를 마운트하는 중…" : "SD 카드를 꺼내는 중…",
++                Toast.LENGTH_SHORT).show();
++        AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
++            String error = null;
++            try {
++                if (mount) {
++                    sm.mount(volumeId);
++                } else {
++                    sm.unmount(volumeId);
++                }
++            } catch (RuntimeException e) {
++                error = e.getMessage();
++            }
++            final String failure = error;
++            runOnUiThread(() -> {
++                if (isFinishing()) {
++                    return;
++                }
++                if (failure != null) {
++                    Toast.makeText(this, (mount ? "마운트 실패: " : "꺼내기 실패: ") + failure,
++                            Toast.LENGTH_LONG).show();
++                } else if (!mount) {
++                    Toast.makeText(this, "이제 SD 카드를 빼도 됩니다", Toast.LENGTH_LONG).show();
++                }
++                if (MODE_STORAGE.equals(mMode)) {
++                    showPage();
++                }
++            });
++        });
++    }
++
++    private final StorageEventListener mStorageListener = new StorageEventListener() {
++        @Override
++        public void onVolumeStateChanged(VolumeInfo vol, int oldState, int newState) {
++            if (MODE_STORAGE.equals(mMode) && mList != null && !isFinishing()) {
++                showPage();
++            }
++        }
++    };
 +
 +    private void addStorageRow(List<Row> rows, String title, File path) {
 +        try {

@@ -28,6 +28,42 @@ index 1179a091d47e564e149ba8df97fbcdad48f903c0..340a07a031c6f876cec0002f5c67533a
  else ifeq ($(BOARD_WLAN_DEVICE), mrvl)
    # this is commented because none of the nexus devices
    # that sport Marvell's wifi have support for HAL
+diff --git a/libwifi_hal/wifi_hal_common.cpp b/libwifi_hal/wifi_hal_common.cpp
+index 04e592595abdede92047f359ddb0763d2263dd6f..e5467d59bb9369077fc322a85e75cc74b3505d01 100644
+--- a/libwifi_hal/wifi_hal_common.cpp
++++ b/libwifi_hal/wifi_hal_common.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <fcntl.h>
+ #include <stdlib.h>
++#include <sys/syscall.h>
+ #include <unistd.h>
+ 
+ #include <android-base/logging.h>
+@@ -51,17 +52,12 @@ static const char MODULE_FILE[] = "/proc/modules";
+ #endif
+ 
+ static int insmod(const char *filename, const char *args) {
+-  void *module;
+-  unsigned int size;
+-  int ret;
+-
+-  module = load_file(filename, &size);
+-  if (!module) return -1;
+-
+-  ret = init_module(module, size, args);
+-
+-  free(module);
+-
++  // E70Q10: finit_module, so SELinux checks module_load against the module
++  // file (vendor_file) rather than the HAL domain itself (neverallow).
++  int fd = TEMP_FAILURE_RETRY(open(filename, O_RDONLY | O_CLOEXEC));
++  if (fd < 0) return -1;
++  int ret = syscall(__NR_finit_module, fd, args, 0);
++  close(fd);
+   return ret;
+ }
+ 
 diff --git a/libwifi_hal/wifi_hal_rtl8189fs.cpp b/libwifi_hal/wifi_hal_rtl8189fs.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..26eefbf0e8f4c8148d3ab2717f2501fe59d69c29
@@ -167,6 +203,74 @@ index d6009c70961a2d6d0191249530b7426bd137cf46..dd57104fd1a980df47f8faca418b7835
          return isSupportedInternal();
      }
  
+diff --git a/service/java/com/android/server/wifi/WifiConnectivityManager.java b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+index 344242a145fd7e21edcd3a088b19cd370b3aa8fb..b34d106df20f716977c8364333edb703723dd659 100644
+--- a/service/java/com/android/server/wifi/WifiConnectivityManager.java
++++ b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+@@ -30,6 +30,7 @@ import android.net.wifi.WifiScanner.PnoSettings;
+ import android.net.wifi.WifiScanner.ScanSettings;
+ import android.os.Handler;
+ import android.os.Looper;
++import android.os.SystemProperties;
+ import android.util.LocalLog;
+ import android.util.Log;
+ 
+@@ -145,6 +146,15 @@ public class WifiConnectivityManager {
+     private boolean mWifiEnabled = false;
+     private boolean mWifiConnectivityManagerEnabled = true;
+     private boolean mScreenOn = false;
++
++    /**
++     * E70Q10: no Wi-Fi scans of any kind while the screen is off. The RTL8189FS
++     * has no WoWLAN and drops the link on every suspend, so screen-off PNO (no HW
++     * PNO here: a software scan every ~30 s) and the 20 min watchdog only woke
++     * the reader to rescan. Turning the screen on scans immediately.
++     */
++    private final boolean mRidiNoSleepScan =
++            SystemProperties.getBoolean("ro.ridi.wifi.no_sleep_scan", false);
+     private int mWifiState = WIFI_STATE_UNKNOWN;
+     private boolean mUntrustedConnectionAllowed = false;
+     private int mScanRestartCount = 0;
+@@ -781,6 +791,10 @@ public class WifiConnectivityManager {
+ 
+     // Watchdog timer handler
+     private void watchdogHandler() {
++        if (mRidiNoSleepScan && !mScreenOn) {
++            localLog("watchdogHandler: screen off, no sleep scan");
++            return;
++        }
+         // Schedule the next timer and start a single scan if we are in disconnected state.
+         // Otherwise, the watchdog timer will be scheduled when entering disconnected
+         // state.
+@@ -939,6 +953,9 @@ public class WifiConnectivityManager {
+ 
+     // Set up watchdog timer
+     private void scheduleWatchdogTimer() {
++        if (mRidiNoSleepScan && !mScreenOn) {
++            return;
++        }
+         localLog("scheduleWatchdogTimer");
+ 
+         mAlarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+@@ -1012,6 +1029,8 @@ public class WifiConnectivityManager {
+ 
+         if (mScreenOn) {
+             startPeriodicScan(scanImmediately);
++        } else if (mRidiNoSleepScan) {
++            localLog("startConnectivityScan: screen off, no sleep scan");
+         } else {
+             if (mWifiState == WIFI_STATE_DISCONNECTED && !mPnoScanStarted) {
+                 startDisconnectedPnoScan();
+@@ -1036,6 +1055,9 @@ public class WifiConnectivityManager {
+         localLog("handleScreenStateChanged: screenOn=" + screenOn);
+ 
+         mScreenOn = screenOn;
++        if (mRidiNoSleepScan && !screenOn) {
++            mAlarmManager.cancel(mWatchdogListener);
++        }
+ 
+         mWifiNotificationController.handleScreenStateChanged(screenOn);
+ 
 diff --git a/service/java/com/android/server/wifi/WifiNative.java b/service/java/com/android/server/wifi/WifiNative.java
 index 973b659d2a3679e8f171d10597a1a08c3026a0b2..d0ce670e32b609781eba69e795c87e5051a10a4f 100644
 --- a/service/java/com/android/server/wifi/WifiNative.java
@@ -186,10 +290,69 @@ index 973b659d2a3679e8f171d10597a1a08c3026a0b2..d0ce670e32b609781eba69e795c87e50
      }
  
 diff --git a/service/java/com/android/server/wifi/WifiStateMachine.java b/service/java/com/android/server/wifi/WifiStateMachine.java
-index 3649f8f4c3a13f3eb196722c083cd65184c78cdc..455850c9edca706f84710fe98807b861df59c879 100644
+index 3649f8f4c3a13f3eb196722c083cd65184c78cdc..9915e215938e5962bc1a1c132c7515ad66d686b1 100644
 --- a/service/java/com/android/server/wifi/WifiStateMachine.java
 +++ b/service/java/com/android/server/wifi/WifiStateMachine.java
-@@ -4191,7 +4191,6 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+@@ -91,6 +91,7 @@ import android.os.Messenger;
+ import android.os.PowerManager;
+ import android.os.Process;
+ import android.os.RemoteException;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.os.WorkSource;
+@@ -242,6 +243,15 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+ 
+     private boolean mScreenOn = false;
+ 
++    /**
++     * E70Q10: Wi-Fi power save (RTL8189FS LPS) only while the screen is off,
++     * and not when "슬립 중 Wi-Fi 끄기" turns the radio off for sleep anyway.
++     * Unset (AOSP): power save stays on outside DHCP.
++     */
++    private final boolean mRidiScreenOffPowerSave =
++            SystemProperties.getBoolean("ro.ridi.wifi.screen_off_ps", false);
++    private boolean mRidiSupplicantStarted = false;
++
+     private final String mInterfaceName;
+ 
+     private int mLastSignalLevel = -1;
+@@ -2756,8 +2766,25 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+         return sb.toString();
+     }
+ 
++    private boolean ridiPowerSaveWanted() {
++        if (!mRidiScreenOffPowerSave) return true;
++        if (mScreenOn) return false;
++        return Settings.System.getIntForUser(mContext.getContentResolver(),
++                "ridi_wifi_off_during_sleep", 1, UserHandle.USER_CURRENT) == 0;
++    }
++
++    private void ridiApplyPowerSave() {
++        // DHCP keeps power save off until handlePostDhcpSetup().
++        if (!mRidiScreenOffPowerSave || !mRidiSupplicantStarted
++                || (mSuspendOptNeedsDisabled & SUSPEND_DUE_TO_DHCP) != 0) {
++            return;
++        }
++        mWifiNative.setPowerSave(ridiPowerSaveWanted());
++    }
++
+     private void handleScreenStateChanged(boolean screenOn) {
+         mScreenOn = screenOn;
++        ridiApplyPowerSave();
+         if (mVerboseLoggingEnabled) {
+             logd(" handleScreenStateChanged Enter: screenOn=" + screenOn
+                     + " mUserWantsSuspendOpt=" + mUserWantsSuspendOpt
+@@ -3395,7 +3422,7 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+     void handlePostDhcpSetup() {
+         /* Restore power save and suspend optimizations */
+         setSuspendOptimizationsNative(SUSPEND_DUE_TO_DHCP, true);
+-        mWifiNative.setPowerSave(true);
++        mWifiNative.setPowerSave(ridiPowerSaveWanted());
+ 
+         p2pSendMessage(WifiP2pServiceImpl.BLOCK_DISCOVERY, WifiP2pServiceImpl.DISABLED);
+ 
+@@ -4191,7 +4218,6 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
                      if (mVerboseLoggingEnabled) log("Supplicant start successful");
                      mWifiMonitor.startMonitoring(mInterfaceName, true);
                      mWifiInjector.getWifiLastResortWatchdog().clearAllFailureCounts();
@@ -197,7 +360,7 @@ index 3649f8f4c3a13f3eb196722c083cd65184c78cdc..455850c9edca706f84710fe98807b861
                      transitionTo(mSupplicantStartingState);
                      break;
                  case CMD_START_AP:
-@@ -4249,6 +4248,11 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+@@ -4249,6 +4275,11 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
                  case WifiMonitor.SUP_CONNECTION_EVENT:
                      if (mVerboseLoggingEnabled) log("Supplicant connection established");
  
@@ -209,3 +372,21 @@ index 3649f8f4c3a13f3eb196722c083cd65184c78cdc..455850c9edca706f84710fe98807b861
                      mSupplicantRestartCount = 0;
                      /* Reset the supplicant state to indicate the supplicant
                       * state is not known at this time */
+@@ -4371,7 +4402,8 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+             mWifiNative.setSuspendOptimizations(mSuspendOptNeedsDisabled == 0
+                     && mUserWantsSuspendOpt.get());
+ 
+-            mWifiNative.setPowerSave(true);
++            mRidiSupplicantStarted = true;
++            mWifiNative.setPowerSave(ridiPowerSaveWanted());
+ 
+             if (mP2pSupported) {
+                 if (mOperationalMode == CONNECT_MODE) {
+@@ -4540,6 +4572,7 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+ 
+         @Override
+         public void exit() {
++            mRidiSupplicantStarted = false;
+             mWifiDiagnostics.stopLogging();
+ 
+             mIsRunning = false;

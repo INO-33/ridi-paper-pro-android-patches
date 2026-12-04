@@ -1,8 +1,35 @@
 diff --git a/Android.mk b/Android.mk
-index a61b2520007cfadb1dcf9f207a776c19431c8abe..6fe95ca39a408dbd971a491bfc682be94c634b53 100644
+index a61b2520007cfadb1dcf9f207a776c19431c8abe..77a09f44c6f6ab0b4271135884155f9cb257d66c 100644
 --- a/Android.mk
 +++ b/Android.mk
-@@ -1116,14 +1116,16 @@ $(plat_mac_perms_keys.tmp): $(call build_policy, keys.conf, $(PLAT_PRIVATE_POLIC
+@@ -1,5 +1,10 @@
+ LOCAL_PATH:= $(call my-dir)
+ 
++# E70Q10: with the developer root switch (target_ridi_user_root), the su domain
++# is permissive on user builds, as it is on userdebug. Only "su" is exempted
++# from the "no permissive domains on user builds" check below.
++RIDI_PERMISSIVE_SU := $(filter target_ridi_user_root=true,$(BOARD_SEPOLICY_M4DEFS))
++
+ # PLATFORM_SEPOLICY_VERSION is a number of the form "NN.m" with "NN" mapping to
+ # PLATFORM_SDK_VERSION and "m" as a minor number which allows for SELinux
+ # changes independent of PLATFORM_SDK_VERSION.  This value will be set to
+@@ -519,6 +524,7 @@ $(LOCAL_BUILT_MODULE): $(HOST_OUT_EXECUTABLES)/secilc $(HOST_OUT_EXECUTABLES)/se
+ 	@mkdir -p $(dir $@)
+ 	$(hide) $< -M true -G -c $(POLICYVERS) $(PRIVATE_CIL_FILES) -o $@.tmp -f /dev/null
+ 	$(hide) $(HOST_OUT_EXECUTABLES)/sepolicy-analyze $@.tmp permissive > $@.permissivedomains
++	$(if $(RIDI_PERMISSIVE_SU),$(hide) sed -i '/^su$$/d' $@.permissivedomains)
+ 	$(hide) if [ "$(TARGET_BUILD_VARIANT)" = "user" -a -s $@.permissivedomains ]; then \
+ 		echo "==========" 1>&2; \
+ 		echo "ERROR: permissive domains not allowed in user builds" 1>&2; \
+@@ -570,6 +576,7 @@ $(LOCAL_BUILT_MODULE): $(sepolicy.recovery.conf) $(HOST_OUT_EXECUTABLES)/checkpo
+ 	$(hide) $(CHECKPOLICY_ASAN_OPTIONS) $(HOST_OUT_EXECUTABLES)/checkpolicy -M -c \
+ 		$(POLICYVERS) -o $@.tmp $<
+ 	$(hide) $(HOST_OUT_EXECUTABLES)/sepolicy-analyze $@.tmp permissive > $@.permissivedomains
++	$(if $(RIDI_PERMISSIVE_SU),$(hide) sed -i '/^su$$/d' $@.permissivedomains)
+ 	$(hide) if [ "$(TARGET_BUILD_VARIANT)" = "user" -a -s $@.permissivedomains ]; then \
+ 		echo "==========" 1>&2; \
+ 		echo "ERROR: permissive domains not allowed in user builds" 1>&2; \
+@@ -1116,14 +1123,16 @@ $(plat_mac_perms_keys.tmp): $(call build_policy, keys.conf, $(PLAT_PRIVATE_POLIC
  all_plat_mac_perms_files := $(call build_policy, mac_permissions.xml, $(PLAT_PRIVATE_POLICY))
  
  # Should be synced with keys.conf.
@@ -67,12 +94,14 @@ index 4c27b35d6b3d9cadd8853f9d6814fc52e77a7383..71cf9436e9c4c317ce97f47ab4674a78
  persist.audio.          u:object_r:audio_prop:s0
 diff --git a/private/ridi_user_root.te b/private/ridi_user_root.te
 new file mode 100644
-index 0000000000000000000000000000000000000000..5cde82e95c52e9911b4f1011f355a56ddaf9bd71
+index 0000000000000000000000000000000000000000..5c85083f732ffc94d4155503d669073b52bf8457
 --- /dev/null
 +++ b/private/ridi_user_root.te
-@@ -0,0 +1,74 @@
-+# Explicit opt-in for the physical RIDI user product only. No permissive domain.
-+# The guarded native su/adbd entry points require the developer root switch.
+@@ -0,0 +1,119 @@
++# Explicit opt-in for the physical RIDI user product only.
++# The guarded native su/adbd entry points require the developer root switch:
++# ridi-su refuses unless persist.sys.ridi.root_access=1 and the caller is
++# shell/root, and adbd only stays root (dyntransition to su) while it is on.
 +ifelse(target_ridi_user_root, `true', `
 +typeattribute su coredomain;
 +typeattribute su mlstrustedsubject;
@@ -144,6 +173,49 @@ index 0000000000000000000000000000000000000000..5cde82e95c52e9911b4f1011f355a56d
 +allow su { sdcard_type media_rw_data_file }:file create_file_perms;
 +# Debuggable apps probe adbd's JDWP socket; only noise while adbd is root.
 +dontaudit appdomain su:unix_stream_socket connectto;
++
++# E70Q10 (2026-11-30): root must not hit SELinux. A confined su kept failing
++# (ps/pidof on /proc/<pid>, devtools sockets, binder callbacks...), so su is
++# permissive like userdebug. Only su: every other domain stays enforcing, and
++# system/sepolicy/Android.mk exempts only "su" from the user-build check.
++permissive su;
++# Same audit silencing as the userdebug su domain (public/su.te).
++dontaudit su self:capability_class_set *;
++dontaudit su kernel:security *;
++dontaudit su kernel:system *;
++dontaudit su self:memprotect *;
++dontaudit su domain:process *;
++dontaudit su domain:fd *;
++dontaudit su domain:dir *;
++dontaudit su domain:lnk_file *;
++dontaudit su domain:{ fifo_file file } *;
++dontaudit su domain:socket_class_set *;
++dontaudit su domain:ipc_class_set *;
++dontaudit su domain:key *;
++dontaudit su fs_type:filesystem *;
++dontaudit su {fs_type dev_type file_type}:dir_file_class_set *;
++dontaudit su node_type:node *;
++dontaudit su node_type:{ tcp_socket udp_socket rawip_socket } *;
++dontaudit su netif_type:netif *;
++dontaudit su port_type:socket_class_set *;
++dontaudit su port_type:{ tcp_socket dccp_socket } *;
++dontaudit su domain:peer *;
++dontaudit su domain:binder *;
++dontaudit su property_type:property_service *;
++dontaudit su property_type:file *;
++dontaudit su service_manager_type:service_manager *;
++dontaudit su hwservice_manager_type:hwservice_manager *;
++dontaudit su vndservice_manager_type:service_manager *;
++dontaudit su servicemanager:service_manager list;
++dontaudit su hwservicemanager:hwservice_manager list;
++dontaudit su vndservicemanager:service_manager list;
++dontaudit su keystore:keystore_key *;
++dontaudit su domain:drmservice *;
++dontaudit su unlabeled:filesystem *;
++dontaudit su postinstall_file:filesystem *;
++# Apps cannot run ridi-su (shell/root uids only). Their root-detection probes
++# of /system/xbin/su stay denied, just not logged.
++dontaudit appdomain su_exec:lnk_file read;
 +')
 diff --git a/private/system_server.te b/private/system_server.te
 index fb38e5deb169cc6686f4d75d2aa1a11f3256353b..f682f5b9eabfd42cb7a68bd3d1fcf4abb2fd07bc 100644

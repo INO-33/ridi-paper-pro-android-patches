@@ -8323,7 +8323,7 @@ index 87f5ca7adf73c2326bb4beadaa47f3239e59523c..88cc2ce9d56dadeb6a9a8dcbd42ad985
              service.setLockWallpaperCallback(this);
          } catch (RemoteException e) {
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
-index fbad937d848100f3217871123a15a40f20475c22..2496889fcc2669a9e1c7c0c920030953fc662b44 100644
+index fbad937d848100f3217871123a15a40f20475c22..fd47c87ec6a9866b4055ecb1276fd19ddc64cffa 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 @@ -31,6 +31,7 @@ import android.app.Fragment;
@@ -8356,7 +8356,7 @@ index fbad937d848100f3217871123a15a40f20475c22..2496889fcc2669a9e1c7c0c920030953
      private static final boolean DEBUG = false;
      private static final String EXTRA_DISABLE_STATE = "disabled_state";
  
-@@ -401,6 +410,49 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -401,6 +410,55 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
          accessibilityButton.setOnClickListener(this::onAccessibilityClick);
          accessibilityButton.setOnLongClickListener(this::onAccessibilityLongClick);
          updateAccessibilityServicesState(mAccessibilityManager);
@@ -8398,15 +8398,21 @@ index fbad937d848100f3217871123a15a40f20475c22..2496889fcc2669a9e1c7c0c920030953
 +     */
 +    private void onRidiRefreshClick(View v) {
 +        final int serial = SystemProperties.getInt(RIDI_FULL_REFRESH_PROPERTY, 0) + 1;
-+        SystemProperties.set(RIDI_FULL_REFRESH_PROPERTY,
-+                Integer.toString(serial == 0 ? 1 : serial));
++        try {
++            SystemProperties.set(RIDI_FULL_REFRESH_PROPERTY,
++                    Integer.toString(serial <= 0 ? 1 : serial));
++        } catch (RuntimeException e) {
++            // property_set failure (e.g. SELinux denial) must not take SystemUI down.
++            Log.w(TAG, "RIDI refresh: cannot set " + RIDI_FULL_REFRESH_PROPERTY, e);
++            return;
++        }
 +        if (mNavigationBarView != null) {
 +            mNavigationBarView.invalidate();
 +        }
      }
  
      private boolean onHomeTouch(View v, MotionEvent event) {
-@@ -508,8 +560,7 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -508,8 +566,7 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
                      // When exiting refresh disabled flags.
                      mNavigationBarView.setDisabledFlags(mDisabledFlags1, true);
                      return true;
@@ -9310,7 +9316,7 @@ index 342ec4b79fed44b979ff90043aa093d004d4ba7e..e0a472e020b6079e7f095a257ff1236d
              // SysUI isn't alive, show legacy menu.
              ensureLegacyCreated();
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f145110c1c5 100644
+index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922275ef1f2 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -168,6 +168,7 @@ import android.os.IDeviceIdleController;
@@ -9330,13 +9336,31 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
  
      /**
       * Keyguard stuff
-@@ -770,6 +773,61 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -770,6 +773,79 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private boolean mAccessibilityTvKey1Pressed;
      private boolean mAccessibilityTvKey2Pressed;
      private boolean mAccessibilityTvScheduled;
 +    private volatile boolean mRidiPageRefreshEnabled = false;
 +    private boolean mRidiNavAlwaysVisible;
 +    private RidiWifiSleepController mRidiWifiSleepController;
++
++    /**
++     * E70Q10: wake on cover OPEN only after it stays open this long. A loose
++     * magnet or a jostled bag otherwise gives OPEN/CLOSE pairs, each a full wake
++     * plus sleep-image render. The hall key already has a 50 ms kernel debounce.
++     */
++    private static final long RIDI_LID_OPEN_STABLE_MS = 400;
++    private PowerManager.WakeLock mRidiLidOpenWakeLock;
++    private final Runnable mRidiLidOpenWake = new Runnable() {
++        @Override
++        public void run() {
++            if (mLidState == LID_OPEN && isLidSwitchEnabled()) {
++                wakeUp(SystemClock.uptimeMillis(), mAllowTheaterModeWakeFromLidSwitch,
++                        "android.policy:LID");
++            }
++            if (mRidiLidOpenWakeLock.isHeld()) mRidiLidOpenWakeLock.release();
++        }
++    };
 +    private boolean mRidiQuickKeyLongPressed;
 +    private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
 +
@@ -9392,7 +9416,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
  
      /* The number of steps between min and max brightness */
      private static final int BRIGHTNESS_STEPS = 10;
-@@ -970,6 +1028,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -970,6 +1046,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.Global.getUriFor(
                      Settings.Global.POLICY_CONTROL), false, this,
                      UserHandle.USER_ALL);
@@ -9405,7 +9429,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
              updateSettings();
          }
  
-@@ -1904,6 +1968,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1904,10 +1986,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
  
          mPowerManager = (PowerManager)context.getSystemService(Context.POWER_SERVICE);
@@ -9415,7 +9439,14 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          mBroadcastWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
                  "PhoneWindowManager.mBroadcastWakeLock");
          mPowerKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-@@ -2270,7 +2337,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 "PhoneWindowManager.mPowerKeyWakeLock");
++        mRidiLidOpenWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
++                "PhoneWindowManager.mRidiLidOpenWakeLock");
++        mRidiLidOpenWakeLock.setReferenceCounted(false);
+         mEnableShiftMenuBugReports = "1".equals(SystemProperties.get("ro.debuggable"));
+         mSupportAutoRotation = mContext.getResources().getBoolean(
+                 com.android.internal.R.bool.config_supportAutoRotation);
+@@ -2270,7 +2358,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void updateSettings() {
          ContentResolver resolver = mContext.getContentResolver();
          boolean updateRotation = false;
@@ -9433,7 +9464,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
              mEndcallBehavior = Settings.System.getIntForUser(resolver,
                      Settings.System.END_BUTTON_BEHAVIOR,
                      Settings.System.END_BUTTON_BEHAVIOR_DEFAULT,
-@@ -2337,7 +2414,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2337,7 +2435,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
              PolicyControl.reloadFromSetting(mContext);
          }
@@ -9445,7 +9476,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
              updateRotation(true);
          }
      }
-@@ -2352,7 +2432,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2352,7 +2453,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      private boolean shouldEnableWakeGestureLp() {
          return mWakeGestureEnabledSetting && !mAwake
@@ -9454,7 +9485,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
                  && mWakeGestureListener.isSupported();
      }
  
-@@ -3090,6 +3170,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3090,6 +3191,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  return R.anim.dock_top_enter;
              }
          } else if (win == mNavigationBar) {
@@ -9466,7 +9497,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
              if (win.getAttrs().windowAnimations != 0) {
                  return 0;
              }
-@@ -3310,6 +3395,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3310,6 +3416,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
          final boolean canceled = event.isCanceled();
  
@@ -9503,7 +9534,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          if (DEBUG_INPUT) {
              Log.d(TAG, "interceptKeyTi keyCode=" + keyCode + " down=" + down + " repeatCount="
                      + repeatCount + " keyguardOn=" + keyguardOn + " mHomePressed=" + mHomePressed
-@@ -3814,6 +3929,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3814,6 +3950,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          return 0;
      }
  
@@ -9522,7 +9553,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
      /**
       * TV only: recognizes a remote control gesture for capturing a bug report.
       */
-@@ -4063,6 +4190,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4063,6 +4211,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void preloadRecentApps() {
@@ -9532,7 +9563,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          mPreloadedRecentApps = true;
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -4081,6 +4211,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4081,6 +4232,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void toggleRecentApps() {
@@ -9542,7 +9573,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          mPreloadedRecentApps = false; // preloading no longer needs to be canceled
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -4095,6 +4228,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4095,6 +4249,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void showRecentApps(boolean triggeredFromAltTab, boolean fromHome) {
@@ -9552,9 +9583,15 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          mPreloadedRecentApps = false; // preloading no longer needs to be canceled
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -5685,12 +5821,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5684,13 +5841,30 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
  
          mLidState = newLidState;
++        if (!lidOpen && mRidiLidOpenWakeLock != null) {
++            // A CLOSE inside the stability window cancels the pending OPEN wake.
++            mHandler.removeCallbacks(mRidiLidOpenWake);
++            if (mRidiLidOpenWakeLock.isHeld()) mRidiLidOpenWakeLock.release();
++        }
          applyLidSwitchState();
 +        // Keep the physical state current even when cover actions are disabled.
 +        // In particular, an ignored OPEN must not wake the reader.
@@ -9564,14 +9601,23 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          updateRotation(true);
  
          if (lidOpen) {
-             wakeUp(SystemClock.uptimeMillis(), mAllowTheaterModeWakeFromLidSwitch,
-                     "android.policy:LID");
+-            wakeUp(SystemClock.uptimeMillis(), mAllowTheaterModeWakeFromLidSwitch,
+-                    "android.policy:LID");
 -        } else if (!mLidControlsSleep) {
++            if (mRidiLidOpenWakeLock != null) {
++                // Stay awake (the wake edge may have resumed us) until the check runs.
++                mRidiLidOpenWakeLock.acquire(RIDI_LID_OPEN_STABLE_MS + 1000);
++                mHandler.removeCallbacks(mRidiLidOpenWake);
++                mHandler.postDelayed(mRidiLidOpenWake, RIDI_LID_OPEN_STABLE_MS);
++            } else {
++                wakeUp(SystemClock.uptimeMillis(), mAllowTheaterModeWakeFromLidSwitch,
++                        "android.policy:LID");
++            }
 +        } else if (!lidControlsSleep()) {
              mPowerManager.userActivity(SystemClock.uptimeMillis(), false);
          }
      }
-@@ -5920,6 +6061,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5920,6 +6094,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
          final boolean isInjected = (policyFlags & WindowManagerPolicy.FLAG_INJECTED) != 0;
  
@@ -9587,7 +9633,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          // If screen is off then we treat the case where the keyguard is open but hidden
          // the same as if it were open and in front.
          // This will prevent any keys other than the power button from waking the screen
-@@ -6651,6 +6801,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6651,6 +6834,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          mGoingToSleep = false;
          mRequestedOrGoingToSleep = false;
  
@@ -9596,7 +9642,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          // We must get this work done here because the power manager will drop
          // the wake lock and let the system suspend once this function returns.
          synchronized (mLock) {
-@@ -6669,8 +6821,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6669,8 +6854,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -9611,7 +9657,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
  
          // Since goToSleep performs these functions synchronously, we must
          // do the same here.  We cannot post this work to a handler because
-@@ -7061,6 +7219,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7061,6 +7252,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      @Override
      public int rotationForOrientationLw(int orientation, int lastRotation) {
@@ -9644,7 +9690,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          if (false) {
              Slog.v(TAG, "rotationForOrientationLw(orient="
                          + orientation + ", last=" + lastRotation
-@@ -7390,6 +7574,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7390,6 +7607,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      /** {@inheritDoc} */
      @Override
      public void showBootMessage(final CharSequence msg, final boolean always) {
@@ -9663,7 +9709,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..fa166411ceeabbed42412849d3918f14
          mHandler.post(new Runnable() {
              @Override public void run() {
                  if (mBootMsgDialog == null) {
-@@ -7562,12 +7758,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7562,12 +7791,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          updateRotation(true);
      }
  
