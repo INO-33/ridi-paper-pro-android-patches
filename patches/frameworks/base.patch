@@ -2958,7 +2958,7 @@ index 06d00be8aee8dd30a36552a880d942c17602f7ac..47638c3826a9dcbdcfe90684b863cd2f
              loadSetting(stmt, Settings.Global.CDMA_CELL_BROADCAST_SMS,
                      RILConstants.CDMA_CELL_BROADCAST_SMS_DISABLED);
 diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
-index 47ffa5c5ff8292480f004aaec5324505ed0a7128..00b10217601244f5909b8a71e0ffac18f85ca483 100644
+index 47ffa5c5ff8292480f004aaec5324505ed0a7128..393af2c0a0579f57adf2e1b61555a470d9174493 100644
 --- a/packages/SystemUI/AndroidManifest.xml
 +++ b/packages/SystemUI/AndroidManifest.xml
 @@ -72,6 +72,7 @@
@@ -2977,7 +2977,7 @@ index 47ffa5c5ff8292480f004aaec5324505ed0a7128..00b10217601244f5909b8a71e0ffac18
      <uses-permission android:name="android.permission.STOP_APP_SWITCHES" />
      <uses-permission android:name="android.permission.SET_SCREEN_COMPATIBILITY" />
      <uses-permission android:name="android.permission.START_ANY_ACTIVITY" />
-@@ -223,6 +225,47 @@
+@@ -223,6 +225,51 @@
              android:exported="true"
              />
  
@@ -2986,9 +2986,13 @@ index 47ffa5c5ff8292480f004aaec5324505ed0a7128..00b10217601244f5909b8a71e0ffac18
 +            android:permission="android.permission.STATUS_BAR_SERVICE"
 +            android:excludeFromRecents="true"
 +            android:launchMode="singleTask"
++            android:screenOrientation="portrait"
 +            android:configChanges="orientation|screenSize|keyboardHidden"
 +            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
 +
++        <!-- E70Q10: the reader panels are floating dialogs; "behind" keeps the
++             orientation of the reading app under them (portrait forced a landscape
++             reader back to portrait whenever a panel opened). -->
 +        <activity
 +            android:name=".ridi.ReaderQuickPanelActivity"
 +            android:label="@string/ridi_quick_panel_title"
@@ -2996,7 +3000,7 @@ index 47ffa5c5ff8292480f004aaec5324505ed0a7128..00b10217601244f5909b8a71e0ffac18
 +            android:taskAffinity="com.android.systemui.ridi.quickpanel"
 +            android:noHistory="true"
 +            android:excludeFromRecents="true"
-+            android:screenOrientation="portrait"
++            android:screenOrientation="behind"
 +            android:theme="@style/Theme.SystemUI.ReaderPanel"
 +            android:permission="android.permission.STATUS_BAR_SERVICE"
 +            android:exported="true" />
@@ -3006,7 +3010,7 @@ index 47ffa5c5ff8292480f004aaec5324505ed0a7128..00b10217601244f5909b8a71e0ffac18
 +            android:label="@string/ridi_notification_panel_title"
 +            android:launchMode="singleTask"
 +            android:excludeFromRecents="true"
-+            android:screenOrientation="portrait"
++            android:screenOrientation="behind"
 +            android:theme="@style/Theme.SystemUI.ReaderPanel"
 +            android:exported="false" />
 +
@@ -3015,7 +3019,7 @@ index 47ffa5c5ff8292480f004aaec5324505ed0a7128..00b10217601244f5909b8a71e0ffac18
 +            android:label="@string/ridi_running_apps_title"
 +            android:launchMode="singleTask"
 +            android:excludeFromRecents="true"
-+            android:screenOrientation="portrait"
++            android:screenOrientation="behind"
 +            android:theme="@style/Theme.SystemUI.ReaderPanel"
 +            android:exported="false" />
 +
@@ -4276,6 +4280,24 @@ index 0000000000000000000000000000000000000000..b183071b43edff623a9ea5946b91d5ad
 +        </shape>
 +    </item>
 +</selector>
+diff --git a/packages/SystemUI/res/drawable/ridi_quick_rotation.xml b/packages/SystemUI/res/drawable/ridi_quick_rotation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..301843614fdabc111897f73f2f02f41938200ab7
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/ridi_quick_rotation.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- E70Q10 quick panel: screen rotation. Static outline, no animation (E Ink). -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="32dp" android:height="32dp"
++    android:viewportWidth="32" android:viewportHeight="32">
++    <path android:fillColor="#00000000" android:strokeColor="#ff000000"
++        android:strokeWidth="1.5"
++        android:pathData="M11,7 L21,7 L21,25 L11,25 Z M14,22 L18,22" />
++    <path android:fillColor="#00000000" android:strokeColor="#ff000000"
++        android:strokeWidth="1.5"
++        android:pathData="M19,3.5 A12.5,12.5 0 0,1 28.5,13 M28.5,13 L25.6,11.2 M28.5,13 L29.6,9.8 M13,28.5 A12.5,12.5 0 0,1 3.5,19 M3.5,19 L6.4,20.8 M3.5,19 L2.4,22.2" />
++</vector>
 diff --git a/packages/SystemUI/res/drawable/ridi_quick_running_apps.xml b/packages/SystemUI/res/drawable/ridi_quick_running_apps.xml
 new file mode 100644
 index 0000000000000000000000000000000000000000..9b1e7b7b3eb8199734311b286f9ed9bb7fd99f6e
@@ -4734,10 +4756,10 @@ index 0000000000000000000000000000000000000000..ed2695b62843af08a700129805e532e8
 +</LinearLayout>
 diff --git a/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml b/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml
 new file mode 100644
-index 0000000000000000000000000000000000000000..f0d6b1e826919b92a8f0374340eced7935491576
+index 0000000000000000000000000000000000000000..d1221f259b0fbdf24504a1ddf1468d694c8354a1
 --- /dev/null
 +++ b/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,308 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!--
 +  Rebuilt from stock dialog_quick_launcher.xml and activity_brightness.xml:
@@ -4833,21 +4855,25 @@ index 0000000000000000000000000000000000000000..f0d6b1e826919b92a8f0374340eced79
 +                android:textSize="13sp" />
 +        </LinearLayout>
 +
++        <!-- Screen rotation (was 알림: notifications now open with a swipe down
++             from the top-left corner). Tap: portrait <-> landscape. -->
 +        <LinearLayout
-+            android:id="@+id/ridi_quick_notifications"
++            android:id="@+id/ridi_quick_rotation"
 +            style="@style/RidiReaderQuickButton">
 +            <ImageView
 +                android:layout_width="50dp"
 +                android:layout_height="50dp"
 +                android:contentDescription="@null"
-+                android:padding="10dp"
-+                android:src="@drawable/ridi_quick_notifications" />
++                android:padding="5dp"
++                android:src="@drawable/ridi_quick_rotation" />
 +            <TextView
++                android:id="@+id/ridi_quick_rotation_label"
 +                android:layout_width="match_parent"
 +                android:layout_height="0dp"
 +                android:layout_weight="1"
 +                android:gravity="center"
-+                android:text="@string/ridi_quick_notifications"
++                android:maxLines="1"
++                android:text="@string/ridi_quick_rotation_portrait"
 +                android:textColor="#ff000000"
 +                android:textSize="13sp" />
 +        </LinearLayout>
@@ -5396,10 +5422,10 @@ index 94687de68704fc39a36723c26d4f951f80a5ebb6..4e2d6b69529aa81dacc2634e70399861
  
 diff --git a/packages/SystemUI/res/values/ridi_reader_strings.xml b/packages/SystemUI/res/values/ridi_reader_strings.xml
 new file mode 100644
-index 0000000000000000000000000000000000000000..16b83717acf3472c6da6b41adfc75fc893f85320
+index 0000000000000000000000000000000000000000..fc5079801e316ac0409ee2b1ec91ce99308b8c5a
 --- /dev/null
 +++ b/packages/SystemUI/res/values/ridi_reader_strings.xml
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,34 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="ridi_quick_panel_title">빠른 설정</string>
@@ -5414,6 +5440,8 @@ index 0000000000000000000000000000000000000000..16b83717acf3472c6da6b41adfc75fc8
 +    <string name="ridi_quick_frontlight">프론트라이트</string>
 +    <string name="ridi_quick_wifi">Wi-Fi</string>
 +    <string name="ridi_quick_notifications">알림</string>
++    <string name="ridi_quick_rotation_portrait">세로 화면</string>
++    <string name="ridi_quick_rotation_landscape">가로 화면</string>
 +    <string name="ridi_quick_settings">설정</string>
 +    <string name="ridi_quick_power">전원</string>
 +    <string name="ridi_quick_brightness">밝기</string>
@@ -5981,10 +6009,10 @@ index 33d5617c039701722771a68db6931dd8736a6a07..0d150e2075453ace560a940ee8ee98cc
  
          @Override
 diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
-index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537dcd12ae2c 100644
+index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..76889f7e90ade6015c7e4179f7900a9c642b790f 100644
 --- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
 +++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
-@@ -15,32 +15,30 @@
+@@ -15,32 +15,31 @@
  package com.android.systemui.globalactions;
  
  import android.app.Dialog;
@@ -5993,6 +6021,7 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
 -import android.app.WallpaperManager;
  import android.content.Context;
 +import android.content.Intent;
++import android.content.pm.ActivityInfo;
 +import android.os.SystemProperties;
 +import android.os.UserHandle;
 +import android.view.ViewTreeObserver;
@@ -6027,7 +6056,7 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
      private final Context mContext;
      private final KeyguardMonitor mKeyguardMonitor;
      private final DeviceProvisionedController mDeviceProvisionedController;
-@@ -54,6 +52,14 @@ public class GlobalActionsImpl implements GlobalActions {
+@@ -54,6 +53,14 @@ public class GlobalActionsImpl implements GlobalActions {
  
      @Override
      public void showGlobalActions(GlobalActionsManager manager) {
@@ -6042,7 +6071,7 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
          if (mGlobalActions == null) {
              mGlobalActions = new GlobalActionsDialog(mContext, manager);
          }
-@@ -63,8 +69,15 @@ public class GlobalActionsImpl implements GlobalActions {
+@@ -63,8 +70,15 @@ public class GlobalActionsImpl implements GlobalActions {
  
      @Override
      public void showShutdownUi(boolean isReboot, String reason) {
@@ -6060,7 +6089,7 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
  
          Dialog d = new Dialog(mContext,
                  com.android.systemui.R.style.Theme_SystemUI_Dialog_GlobalActions);
-@@ -72,7 +85,11 @@ public class GlobalActionsImpl implements GlobalActions {
+@@ -72,7 +86,11 @@ public class GlobalActionsImpl implements GlobalActions {
          Window window = d.getWindow();
          window.getAttributes().width = ViewGroup.LayoutParams.MATCH_PARENT;
          window.getAttributes().height = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -6073,7 +6102,7 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
          window.requestFeature(Window.FEATURE_NO_TITLE);
          window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND
                  | WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR);
-@@ -81,30 +98,86 @@ public class GlobalActionsImpl implements GlobalActions {
+@@ -81,30 +99,98 @@ public class GlobalActionsImpl implements GlobalActions {
                          | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                          | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                          | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -6083,6 +6112,14 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
 -        window.setWindowAnimations(R.style.Animation_Toast);
 +        window.setBackgroundDrawable(new ColorDrawable(Color.WHITE));
 +        window.setWindowAnimations(0);
++        if (!isReboot) {
++            // The stock power-off frame is a portrait panel image drawn fitXY.
++            // A visible system window's request wins over the app's (and the
++            // user's landscape lock), so the panel returns to portrait instead
++            // of the image being stretched to 1872x1404.
++            window.getAttributes().screenOrientation =
++                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
++        }
  
 -        d.setContentView(R.layout.shutdown_dialog);
 +        d.setContentView(isReboot
@@ -6159,6 +6196,10 @@ index 2cf230c8e12d99683b28e0db9584bcd7e90b3014..a2bb0cb130ac16681ff8f6b4f2ad537d
 +            private boolean mPosted;
 +            @Override public void onDraw() {
 +                if (mPosted || image.getWidth() <= 0 || image.getHeight() <= 0) return;
++                // From landscape the first traversal can still be the old
++                // orientation; acknowledge only the portrait frame. Without
++                // one, ShutdownThread proceeds after its 5 s bound.
++                if (image.getWidth() > image.getHeight()) return;
 +                mPosted = true;
 +                // post runs after this traversal; stock leaves a further 500ms.
 +                image.post(() -> {
@@ -6544,10 +6585,10 @@ index 0000000000000000000000000000000000000000..215f5d45bb03d2dbaa893884433aed54
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/ridi/ReaderLowBatteryActivity.java b/packages/SystemUI/src/com/android/systemui/ridi/ReaderLowBatteryActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..514c0700a44054d0d81c69e9c921f2329b67e0eb
+index 0000000000000000000000000000000000000000..89df545aa1f501f3bfa072bbd28e0e71c66438f0
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/ridi/ReaderLowBatteryActivity.java
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,79 @@
 +package com.android.systemui.ridi;
 +
 +import android.app.Activity;
@@ -6600,7 +6641,10 @@ index 0000000000000000000000000000000000000000..514c0700a44054d0d81c69e9c921f232
 +        ImageView image = new ImageView(this) {
 +            @Override protected void onDraw(Canvas canvas) {
 +                super.onDraw(canvas);
-+                if (!mAcknowledgementPosted && getWidth() > 0 && getHeight() > 0) {
++                // Portrait-only (manifest); do not acknowledge a landscape
++                // frame drawn before the rotation back to portrait lands.
++                if (!mAcknowledgementPosted && getWidth() > 0 && getHeight() > 0
++                        && getWidth() <= getHeight()) {
 +                    mAcknowledgementPosted = true;
 +                    // Stock leaves 500ms after draw before replying. This is
 +                    // an app-frame acknowledgement, not an EPDC hardware WAIT.
@@ -6866,10 +6910,10 @@ index 0000000000000000000000000000000000000000..4ac9558c0cecf11a0de87e9a3a4395ba
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/ridi/ReaderQuickPanelActivity.java b/packages/SystemUI/src/com/android/systemui/ridi/ReaderQuickPanelActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756563ac048
+index 0000000000000000000000000000000000000000..d74327cb4daa4c3e964ad4942254e1e15ce4d8fc
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/ridi/ReaderQuickPanelActivity.java
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,338 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -6887,11 +6931,15 @@ index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756
 +import android.net.NetworkInfo;
 +import android.net.wifi.WifiManager;
 +import android.os.Bundle;
++import android.os.RemoteException;
 +import android.provider.Settings;
 +import android.util.DisplayMetrics;
++import android.util.Log;
++import android.view.Surface;
 +import android.view.View;
 +import android.view.Window;
 +import android.view.WindowManager;
++import android.view.WindowManagerGlobal;
 +import android.widget.ImageView;
 +import android.widget.SeekBar;
 +import android.widget.TextView;
@@ -6906,6 +6954,7 @@ index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756
 + * flings, expansion animations, translucent scrims, paged tiles or ripples.
 + */
 +public class ReaderQuickPanelActivity extends Activity {
++    private static final String TAG = "ReaderQuickPanel";
 +    private static final int BRIGHTNESS_STEP = 5;
 +
 +    private WifiManager mWifi;
@@ -6918,6 +6967,7 @@ index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756
 +    private View mWifiButton;
 +    private TextView mWifiLabel;
 +    private ImageView mWifiIcon;
++    private TextView mRotationLabel;
 +    private SeekBar mBrightnessBar;
 +    private TextView mBrightnessValue;
 +    private SeekBar mColorBar;
@@ -6958,8 +7008,11 @@ index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756
 +            finish();
 +            return true;
 +        });
-+        findViewById(R.id.ridi_quick_notifications).setOnClickListener(v ->
-+                openNotifications());
++        mRotationLabel = findViewById(R.id.ridi_quick_rotation_label);
++        final View rotation = findViewById(R.id.ridi_quick_rotation);
++        rotation.setOnClickListener(v -> setUserRotation(
++                isLandscape() ? Surface.ROTATION_0 : Surface.ROTATION_90));
++        updateRotationLabel();
 +        findViewById(R.id.ridi_brightness_down).setOnClickListener(v ->
 +                changeBrightness(-BRIGHTNESS_STEP));
 +        findViewById(R.id.ridi_brightness_up).setOnClickListener(v ->
@@ -7009,7 +7062,15 @@ index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756
 +        if (mWifi == null) {
 +            return;
 +        }
-+        final boolean enable = !mWifi.isWifiEnabled();
++        // Ignore taps while Wi-Fi is switching, like the stock Wi-Fi switch. A
++        // second tap during "Wi-Fi 끄는 중" (still drawn as on) read as "not
++        // enabled" and turned Wi-Fi back on.
++        final int state = mWifi.getWifiState();
++        if (state == WifiManager.WIFI_STATE_ENABLING
++                || state == WifiManager.WIFI_STATE_DISABLING) {
++            return;
++        }
++        final boolean enable = state != WifiManager.WIFI_STATE_ENABLED;
 +        final boolean accepted = mWifi.setWifiEnabled(enable);
 +        mWifiLabel.setText(accepted
 +                ? (enable ? "Wi-Fi 켜는 중" : "Wi-Fi 끄는 중")
@@ -7146,11 +7207,36 @@ index 0000000000000000000000000000000000000000..b8e7d37c41abab940569582be740b756
 +        finish();
 +    }
 +
-+    private void openNotifications() {
-+        startActivity(new Intent(this, ReaderNotificationPanelActivity.class)
-+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-+                        | Intent.FLAG_ACTIVITY_NO_ANIMATION));
++    /** The rotation apps without a fixed orientation use (auto-rotate is off here). */
++    private int userRotation() {
++        return Settings.System.getInt(getContentResolver(), Settings.System.USER_ROTATION,
++                Surface.ROTATION_0) & 3;
++    }
++
++    /**
++     * Locks the display at {@code rotation}. freezeRotation() stores it in
++     * Settings.System.USER_ROTATION with accelerometer rotation off, so it is kept
++     * across reboots. Apps that request a fixed orientation still get their own.
++     * The panel closes so the reader is redrawn once in the new orientation.
++     */
++    private void setUserRotation(int rotation) {
++        try {
++            WindowManagerGlobal.getWindowManagerService().freezeRotation(rotation);
++        } catch (RemoteException | RuntimeException e) {
++            Log.w(TAG, "cannot set rotation " + rotation, e);
++            return;
++        }
 +        finish();
++    }
++
++    /** Only portrait (0) and landscape (90) are offered; 270 still counts as landscape. */
++    private boolean isLandscape() {
++        return (userRotation() & 1) != 0;
++    }
++
++    private void updateRotationLabel() {
++        mRotationLabel.setText(isLandscape() ? R.string.ridi_quick_rotation_landscape
++                : R.string.ridi_quick_rotation_portrait);
 +    }
 +
 +    private void confirmShutdown() {
@@ -8984,6 +9070,74 @@ index 83bd9ebded9576719ba6d88149c27487bb7b2128..abd049e3eb9314fe1947e9e26478b1bb
              if (level < mLowBatteryWarningLevel) {
                  if (status == BatteryManager.BATTERY_STATUS_CHARGING) {
                      // Solid red when battery is charging
+diff --git a/services/core/java/com/android/server/DeviceIdleController.java b/services/core/java/com/android/server/DeviceIdleController.java
+index 8be859f094582c07011cb44a1d7674908ca0f36e..43dcd77ddeb9567b965a45f60dcef699e1cc5686 100644
+--- a/services/core/java/com/android/server/DeviceIdleController.java
++++ b/services/core/java/com/android/server/DeviceIdleController.java
+@@ -64,6 +64,7 @@ import android.os.ServiceManager;
+ import android.os.ShellCallback;
+ import android.os.ShellCommand;
+ import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+ import android.util.ArrayMap;
+@@ -142,6 +143,14 @@ public class DeviceIdleController extends SystemService
+     private boolean mLocated;
+     private boolean mHasGps;
+     private boolean mHasNetworkLocation;
++    /**
++     * E70Q10: the reader has no motion sensor and no location provider, so AOSP
++     * deep idle never advances (scheduleAlarmLocked() bails without a sensor).
++     * With ro.ridi.doze.without_motion_sensor, screen off and unplugged for the
++     * inactive timeouts counts as stationary and deep idle skips SENSING and
++     * LOCATING. Devices that do have a motion sensor are unaffected.
++     */
++    private boolean mRidiDozeWithoutMotion;
+     private Location mLastGenericLocation;
+     private Location mLastGpsLocation;
+ 
+@@ -1429,6 +1438,8 @@ public class DeviceIdleController extends SystemService
+                     mMotionSensor = mSensorManager.getDefaultSensor(
+                             Sensor.TYPE_SIGNIFICANT_MOTION, true);
+                 }
++                mRidiDozeWithoutMotion = mMotionSensor == null && SystemProperties.getBoolean(
++                        "ro.ridi.doze.without_motion_sensor", false);
+ 
+                 if (getContext().getResources().getBoolean(
+                         com.android.internal.R.bool.config_autoPowerModePrefetchLocation)) {
+@@ -2051,6 +2062,14 @@ public class DeviceIdleController extends SystemService
+                 EventLogTags.writeDeviceIdle(mState, reason);
+                 break;
+             case STATE_IDLE_PENDING:
++                if (mRidiDozeWithoutMotion) {
++                    // No sensor or location to consult: go straight to idle via the
++                    // LOCATING exit path, which also stops the unused detectors.
++                    mState = STATE_LOCATING;
++                    EventLogTags.writeDeviceIdle(mState, reason);
++                    stepIdleStateLocked(reason);
++                    break;
++                }
+                 mState = STATE_SENSING;
+                 if (DEBUG) Slog.d(TAG, "Moved from STATE_IDLE_PENDING to STATE_SENSING.");
+                 EventLogTags.writeDeviceIdle(mState, reason);
+@@ -2335,7 +2354,7 @@ public class DeviceIdleController extends SystemService
+ 
+     void scheduleAlarmLocked(long delay, boolean idleUntil) {
+         if (DEBUG) Slog.d(TAG, "scheduleAlarmLocked(" + delay + ", " + idleUntil + ")");
+-        if (mMotionSensor == null) {
++        if (mMotionSensor == null && !mRidiDozeWithoutMotion) {
+             // If there is no motion sensor on this device, then we won't schedule
+             // alarms, because we can't determine if the device is not moving.  This effectively
+             // turns off normal execution of device idling, although it is still possible to
+@@ -3094,6 +3113,7 @@ public class DeviceIdleController extends SystemService
+             pw.print("  mLightEnabled="); pw.print(mLightEnabled);
+             pw.print("  mDeepEnabled="); pw.println(mDeepEnabled);
+             pw.print("  mForceIdle="); pw.println(mForceIdle);
++            pw.print("  mRidiDozeWithoutMotion="); pw.println(mRidiDozeWithoutMotion);
+             pw.print("  mMotionSensor="); pw.println(mMotionSensor);
+             pw.print("  mCurDisplay="); pw.println(mCurDisplay);
+             pw.print("  mScreenOn="); pw.println(mScreenOn);
 diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
 index 383cc8b3170da361dc62c8f51cc065509d40b086..b28fa18a7503eefa9ffb842e4d31e90ba3f84be2 100644
 --- a/services/core/java/com/android/server/StorageManagerService.java
@@ -9316,10 +9470,10 @@ index 342ec4b79fed44b979ff90043aa093d004d4ba7e..e0a472e020b6079e7f095a257ff1236d
              // SysUI isn't alive, show legacy menu.
              ensureLegacyCreated();
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922275ef1f2 100644
+index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..f597e15d0a83c63809d62e2e03ffe8a0282b5374 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-@@ -168,6 +168,7 @@ import android.os.IDeviceIdleController;
+@@ -168,10 +168,13 @@ import android.os.IDeviceIdleController;
  import android.os.Looper;
  import android.os.Message;
  import android.os.Messenger;
@@ -9327,16 +9481,24 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
  import android.os.PowerManager;
  import android.os.PowerManagerInternal;
  import android.os.Process;
-@@ -357,6 +358,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ import android.os.RemoteException;
++import android.net.Uri;
++import com.android.internal.os.BackgroundThread;
+ import android.os.ServiceManager;
+ import android.os.SystemClock;
+ import android.os.SystemProperties;
+@@ -357,6 +360,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              "com.android.systemui.screenshot.TakeScreenshotService";
      private static final String SYSUI_SCREENSHOT_ERROR_RECEIVER =
              "com.android.systemui.screenshot.ScreenshotServiceErrorReceiver";
 +    private static final ComponentName RIDI_QUICK_PANEL_COMPONENT = new ComponentName(
 +            SYSUI_PACKAGE, "com.android.systemui.ridi.ReaderQuickPanelActivity");
++    private static final ComponentName RIDI_NOTIFICATION_PANEL_COMPONENT = new ComponentName(
++            SYSUI_PACKAGE, "com.android.systemui.ridi.ReaderNotificationPanelActivity");
  
      /**
       * Keyguard stuff
-@@ -770,6 +773,79 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -770,6 +777,230 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private boolean mAccessibilityTvKey1Pressed;
      private boolean mAccessibilityTvKey2Pressed;
      private boolean mAccessibilityTvScheduled;
@@ -9361,7 +9523,16 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
 +            if (mRidiLidOpenWakeLock.isHeld()) mRidiLidOpenWakeLock.release();
 +        }
 +    };
-+    private boolean mRidiQuickKeyLongPressed;
++    private volatile boolean mRidiQuickKeyLongPressed;
++    /** A first quick-key press waiting to see whether a second one follows. */
++    private volatile boolean mRidiQuickKeyPendingShort;
++    private volatile boolean mRidiPageLongPressed;
++    /** Page keycode whose down was held back to detect a long press, or 0. */
++    private volatile int mRidiPageHeldKey;
++    /** Last display rotation from WindowManager (setRotationLw). */
++    private volatile int mRidiRotation = Surface.ROTATION_0;
++    /** Button assignments (RidiKeyActions); replaced as a whole by updateSettings(). */
++    private volatile RidiKeyActions.Config mRidiKeys = RidiKeyActions.Config.DEFAULT;
 +    private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
 +
 +    private boolean isRidiPageKey(KeyEvent event) {
@@ -9401,35 +9572,203 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
 +    }
 +
 +
-+    private final Runnable mRidiQuickKeyLongPress = new Runnable() {
++    /**
++     * E70Q10: a swipe down that starts in the left third of the top edge opens the
++     * notification popup (the quick panel's 알림 cell became screen rotation). Other
++     * top swipes keep revealing the transient system bars.
++     */
++    private boolean isRidiNotificationSwipe() {
++        if (!SystemProperties.getBoolean("ro.ridi.eink_mode", false)) return false;
++        final float x = mSystemGestures.lastSwipeFromTopX;
++        final int width = mSystemGestures.screenWidth;
++        return width > 0 && x >= 0 && x < width / 3f && !isKeyguardShowingAndNotOccluded();
++    }
++
++    private final Runnable mRidiOpenNotifications = new Runnable() {
 +        @Override
 +        public void run() {
-+            mRidiQuickKeyLongPressed = true;
 +            final Intent intent = new Intent();
-+            intent.setComponent(RIDI_QUICK_PANEL_COMPONENT);
++            intent.setComponent(RIDI_NOTIFICATION_PANEL_COMPONENT);
 +            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
 +                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
 +                    | Intent.FLAG_ACTIVITY_NO_ANIMATION);
 +            startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
 +        }
 +    };
++
++    private final Runnable mRidiQuickKeyLongPress = new Runnable() {
++        @Override
++        public void run() {
++            mRidiQuickKeyLongPressed = true;
++            performRidiAction(mRidiKeys.quickLong);
++        }
++    };
++
++    private final Runnable mRidiQuickKeyShortPress = new Runnable() {
++        @Override
++        public void run() {
++            mRidiQuickKeyPendingShort = false;
++            performRidiAction(mRidiKeys.quickShort);
++        }
++    };
++
++    private final Runnable mRidiPageKeyLongPress = new Runnable() {
++        @Override
++        public void run() {
++            mRidiPageLongPressed = true;
++            performRidiAction(mRidiKeys.pageLong);
++        }
++    };
++
++    private static final ComponentName RIDI_RUNNING_APPS_COMPONENT = new ComponentName(
++            SYSUI_PACKAGE, "com.android.systemui.ridi.ReaderRunningAppsActivity");
++    private static final ComponentName RIDI_READER_SETTINGS_COMPONENT = new ComponentName(
++            "com.android.settings", "com.android.settings.ridi.RidiReaderSettingsActivity");
++    private static final Uri RIDI_FRONTLIGHT_URI =
++            Uri.parse("content://com.android.settings.ridi.frontlight");
++
++    /** Runs a RidiKeyActions action for a hardware button, on the policy handler. */
++    private void performRidiAction(final String action) {
++        if (RidiKeyActions.isNone(action)) return;
++        mHandler.post(() -> {
++            if (!mPowerManager.isInteractive()) return;
++            switch (action) {
++                case RidiKeyActions.BACK:
++                    injectRidiBackKey();
++                    break;
++                case RidiKeyActions.HOME:
++                    launchHomeFromHotKey();
++                    break;
++                case RidiKeyActions.RECENTS:
++                    startRidiActivity(RIDI_RUNNING_APPS_COMPONENT);
++                    break;
++                case RidiKeyActions.QUICK_PANEL:
++                    startRidiActivity(RIDI_QUICK_PANEL_COMPONENT);
++                    break;
++                case RidiKeyActions.REFRESH:
++                    requestRidiPageRefresh();
++                    break;
++                case RidiKeyActions.FRONTLIGHT:
++                    // Settings owns the LM3630A sysfs nodes; keep its IPC off the policy thread.
++                    BackgroundThread.getHandler().post(() -> {
++                        try {
++                            mContext.getContentResolver().call(RIDI_FRONTLIGHT_URI, "toggle",
++                                    null, null);
++                        } catch (RuntimeException e) {
++                            Slog.w(TAG, "Unable to toggle the frontlight", e);
++                        }
++                    });
++                    break;
++                case RidiKeyActions.ROTATE:
++                    toggleRidiRotation();
++                    break;
++                case RidiKeyActions.SCREENSHOT:
++                    mScreenshotRunnable.setScreenshotType(TAKE_SCREENSHOT_FULLSCREEN);
++                    mHandler.post(mScreenshotRunnable);
++                    break;
++                case RidiKeyActions.POWER_MENU:
++                    showGlobalActionsInternal();
++                    break;
++                case RidiKeyActions.READER_SETTINGS:
++                    startRidiActivity(RIDI_READER_SETTINGS_COMPONENT);
++                    break;
++            }
++        });
++    }
++
++    private void startRidiActivity(ComponentName component) {
++        final Intent intent = new Intent();
++        intent.setComponent(component);
++        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
++                | Intent.FLAG_ACTIVITY_CLEAR_TOP
++                | Intent.FLAG_ACTIVITY_NO_ANIMATION);
++        startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
++    }
++
++    /** Portrait <-> landscape, the same as the quick panel's rotation cell. */
++    private void toggleRidiRotation() {
++        final int current = Settings.System.getIntForUser(mContext.getContentResolver(),
++                Settings.System.USER_ROTATION, Surface.ROTATION_0, UserHandle.USER_CURRENT);
++        try {
++            mWindowManager.freezeRotation((current & 1) != 0
++                    ? Surface.ROTATION_0 : Surface.ROTATION_90);
++        } catch (RemoteException e) {
++            Slog.w(TAG, "Unable to change the rotation", e);
++        }
++    }
++
++    /**
++     * One page turn in the selected page-button mode. Injected events carry no
++     * scan code, so isRidiPageKey() lets the PAGE keys through untouched.
++     */
++    private void injectRidiPageTurn(boolean next, String mode) {
++        final InputManager input = InputManager.getInstance();
++        final long now = SystemClock.uptimeMillis();
++        if (RidiKeyActions.MODE_TOUCH.equals(mode)) {
++            final int width = mSystemGestures.screenWidth;
++            final int height = mSystemGestures.screenHeight;
++            if (width <= 0 || height <= 0) return;
++            final float x = next ? width * 0.9f : width * 0.1f;
++            final float y = height * 0.5f;
++            for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
++                final MotionEvent tap = MotionEvent.obtain(now, now, action, x, y, 0);
++                tap.setSource(InputDevice.SOURCE_TOUCHSCREEN);
++                input.injectInputEvent(tap, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++                tap.recycle();
++            }
++            return;
++        }
++        final int code = RidiKeyActions.MODE_VOLUME.equals(mode)
++                ? (next ? KeyEvent.KEYCODE_VOLUME_DOWN : KeyEvent.KEYCODE_VOLUME_UP)
++                : (next ? KeyEvent.KEYCODE_PAGE_DOWN : KeyEvent.KEYCODE_PAGE_UP);
++        input.injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0),
++                InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++        input.injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0),
++                InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++    }
  
      /* The number of steps between min and max brightness */
      private static final int BRIGHTNESS_STEPS = 10;
-@@ -970,6 +1046,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -970,6 +1201,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.Global.getUriFor(
                      Settings.Global.POLICY_CONTROL), false, this,
                      UserHandle.USER_ALL);
 +            resolver.registerContentObserver(Settings.System.getUriFor(
 +                    PolicyControl.RIDI_NAV_ALWAYS_VISIBLE), false, this,
 +                    UserHandle.USER_ALL);
-+            resolver.registerContentObserver(Settings.System.getUriFor(
-+                    RidiPageRefreshChord.SETTING), false, this,
-+                    UserHandle.USER_ALL);
++            for (String key : RidiKeyActions.SETTINGS) {
++                resolver.registerContentObserver(Settings.System.getUriFor(key), false, this,
++                        UserHandle.USER_ALL);
++            }
              updateSettings();
          }
  
-@@ -1904,10 +1986,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1402,7 +1640,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             return;
+         }
+ 
+-        if (count == 2) {
++        if (count == 2 && !RidiKeyActions.isNone(mRidiKeys.powerDouble)
++                && SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            performRidiAction(mRidiKeys.powerDouble);
++        } else if (count == 2) {
+             powerMultiPressAction(eventTime, interactive, mDoublePressOnPowerBehavior);
+         } else if (count == 3) {
+             powerMultiPressAction(eventTime, interactive, mTriplePressOnPowerBehavior);
+@@ -1498,6 +1739,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         if (mTriplePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
+             return 3;
+         }
++        // E70Q10: a power double-press action delays a single press (sleep) by
++        // the multi-press timeout only while one is assigned.
++        if (!RidiKeyActions.isNone(mRidiKeys.powerDouble)
++                && SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            return 2;
++        }
+         if (mDoublePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
+             return 2;
+         }
+@@ -1904,10 +2151,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
  
          mPowerManager = (PowerManager)context.getSystemService(Context.POWER_SERVICE);
@@ -9446,15 +9785,30 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          mEnableShiftMenuBugReports = "1".equals(SystemProperties.get("ro.debuggable"));
          mSupportAutoRotation = mContext.getResources().getBoolean(
                  com.android.internal.R.bool.config_supportAutoRotation);
-@@ -2270,7 +2358,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2011,6 +2264,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 new SystemGesturesPointerEventListener.Callbacks() {
+                     @Override
+                     public void onSwipeFromTop() {
++                        if (isRidiNotificationSwipe()) {
++                            mHandler.post(mRidiOpenNotifications);
++                            return;
++                        }
+                         if (mStatusBar != null) {
+                             requestTransientBars(mStatusBar);
+                         }
+@@ -2270,7 +2527,21 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void updateSettings() {
          ContentResolver resolver = mContext.getContentResolver();
          boolean updateRotation = false;
 +        boolean navVisibilityChanged = false;
          synchronized (mLock) {
 +            // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
-+            mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
-+                    RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
++            final int oldLandscape = mRidiKeys.landscapeRotation;
++            mRidiKeys = RidiKeyActions.Config.load(resolver);
++            // A new landscape direction applies to the screen that is showing now.
++            if (mRidiKeys.landscapeRotation != oldLandscape) updateRotation = true;
++            // The chord detector runs whenever the both-buttons press has an action.
++            mRidiPageRefreshEnabled = !RidiKeyActions.isNone(mRidiKeys.pageChord);
 +            final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
 +                    PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
 +            if (mRidiNavAlwaysVisible != alwaysVisible) {
@@ -9464,7 +9818,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
              mEndcallBehavior = Settings.System.getIntForUser(resolver,
                      Settings.System.END_BUTTON_BEHAVIOR,
                      Settings.System.END_BUTTON_BEHAVIOR_DEFAULT,
-@@ -2337,7 +2435,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2337,7 +2608,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
              PolicyControl.reloadFromSetting(mContext);
          }
@@ -9476,7 +9830,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
              updateRotation(true);
          }
      }
-@@ -2352,7 +2453,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2352,7 +2626,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      private boolean shouldEnableWakeGestureLp() {
          return mWakeGestureEnabledSetting && !mAwake
@@ -9485,7 +9839,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
                  && mWakeGestureListener.isSupported();
      }
  
-@@ -3090,6 +3191,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3090,6 +3364,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  return R.anim.dock_top_enter;
              }
          } else if (win == mNavigationBar) {
@@ -9497,7 +9851,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
              if (win.getAttrs().windowAnimations != 0) {
                  return 0;
              }
-@@ -3310,6 +3416,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3310,6 +3589,80 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
          final boolean canceled = event.isCanceled();
  
@@ -9507,24 +9861,68 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
 +                    event.getDeviceId(), event.getEventTime(), SystemClock.uptimeMillis(),
 +                    isRidiPageRefreshEnabled());
 +            if (delay != 0) return delay;
++
++            // Page-button mode, swap/rotation correction and long press
++            // (RidiKeyActions). Untouched page keys keep their auto-repeat.
++            final RidiKeyActions.Config keys = mRidiKeys;
++            final int rotation = mRidiRotation;
++            if (keys.remapsPageKeys(rotation)) {
++                final boolean next = (keyCode == KeyEvent.KEYCODE_PAGE_DOWN)
++                        ^ keys.invertsPageKeys(rotation);
++                if (RidiKeyActions.isNone(keys.pageLong)) {
++                    if (down && repeatCount == 0 && !canceled) {
++                        injectRidiPageTurn(next, keys.pageMode);
++                    }
++                } else if (down && repeatCount == 0) {
++                    // Turn the page on release so a long press never also turns it.
++                    mRidiPageLongPressed = false;
++                    mRidiPageHeldKey = keyCode;
++                    mHandler.removeCallbacks(mRidiPageKeyLongPress);
++                    mHandler.postDelayed(mRidiPageKeyLongPress,
++                            ViewConfiguration.getLongPressTimeout());
++                } else if (!down && mRidiPageHeldKey == keyCode) {
++                    mHandler.removeCallbacks(mRidiPageKeyLongPress);
++                    if (!mRidiPageLongPressed && !canceled) {
++                        injectRidiPageTurn(next, keys.pageMode);
++                    }
++                    mRidiPageLongPressed = false;
++                    mRidiPageHeldKey = 0;
++                }
++                return -1;
++            }
 +        }
 +
 +        /*
-+         * The physical E70Q10 quick key has its own F1 scan code. Delay its
-+         * short action until key-up so a long press never leaks a BACK down
-+         * event into the foreground reader application.
++         * The physical E70Q10 quick key has its own F1 scan code. Its short,
++         * double and long presses run RidiKeyActions (defaults: back, nothing,
++         * quick panel). The short action waits for key-up so a long press never
++         * leaks a BACK into the reader, and waits for the double-tap timeout only
++         * when a double-press action is assigned.
 +         */
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
 +                && keyCode == KeyEvent.KEYCODE_F1) {
++            final RidiKeyActions.Config keys = mRidiKeys;
 +            if (down && repeatCount == 0) {
 +                mRidiQuickKeyLongPressed = false;
 +                mHandler.removeCallbacks(mRidiQuickKeyLongPress);
-+                mHandler.postDelayed(mRidiQuickKeyLongPress,
-+                        ViewConfiguration.getLongPressTimeout());
++                if (!RidiKeyActions.isNone(keys.quickLong)) {
++                    mHandler.postDelayed(mRidiQuickKeyLongPress,
++                            ViewConfiguration.getLongPressTimeout());
++                }
 +            } else if (!down) {
 +                mHandler.removeCallbacks(mRidiQuickKeyLongPress);
 +                if (!mRidiQuickKeyLongPressed && !canceled) {
-+                    injectRidiBackKey();
++                    if (RidiKeyActions.isNone(keys.quickDouble)) {
++                        performRidiAction(keys.quickShort);
++                    } else if (mRidiQuickKeyPendingShort) {
++                        mRidiQuickKeyPendingShort = false;
++                        mHandler.removeCallbacks(mRidiQuickKeyShortPress);
++                        performRidiAction(keys.quickDouble);
++                    } else {
++                        mRidiQuickKeyPendingShort = true;
++                        mHandler.postDelayed(mRidiQuickKeyShortPress,
++                                ViewConfiguration.getDoubleTapTimeout());
++                    }
 +                }
 +                mRidiQuickKeyLongPressed = false;
 +            }
@@ -9534,7 +9932,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          if (DEBUG_INPUT) {
              Log.d(TAG, "interceptKeyTi keyCode=" + keyCode + " down=" + down + " repeatCount="
                      + repeatCount + " keyguardOn=" + keyguardOn + " mHomePressed=" + mHomePressed
-@@ -3814,6 +3950,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3814,6 +4167,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          return 0;
      }
  
@@ -9553,7 +9951,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
      /**
       * TV only: recognizes a remote control gesture for capturing a bug report.
       */
-@@ -4063,6 +4211,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4063,6 +4428,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void preloadRecentApps() {
@@ -9563,7 +9961,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          mPreloadedRecentApps = true;
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -4081,6 +4232,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4081,6 +4449,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void toggleRecentApps() {
@@ -9573,7 +9971,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          mPreloadedRecentApps = false; // preloading no longer needs to be canceled
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -4095,6 +4249,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4095,6 +4466,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void showRecentApps(boolean triggeredFromAltTab, boolean fromHome) {
@@ -9583,7 +9981,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          mPreloadedRecentApps = false; // preloading no longer needs to be canceled
          StatusBarManagerInternal statusbar = getStatusBarManagerInternal();
          if (statusbar != null) {
-@@ -5684,13 +5841,30 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5684,13 +6058,30 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
  
          mLidState = newLidState;
@@ -9617,7 +10015,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
              mPowerManager.userActivity(SystemClock.uptimeMillis(), false);
          }
      }
-@@ -5920,6 +6094,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5920,6 +6311,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
          final boolean isInjected = (policyFlags & WindowManagerPolicy.FLAG_INJECTED) != 0;
  
@@ -9626,14 +10024,14 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
 +            if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
 +                    down, event.getRepeatCount(), canceled, event.getDeviceId(),
 +                    event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
-+                requestRidiPageRefresh();
++                performRidiAction(mRidiKeys.pageChord);
 +            }
 +        }
 +
          // If screen is off then we treat the case where the keyguard is open but hidden
          // the same as if it were open and in front.
          // This will prevent any keys other than the power button from waking the screen
-@@ -6651,6 +6834,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6651,6 +7051,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          mGoingToSleep = false;
          mRequestedOrGoingToSleep = false;
  
@@ -9642,7 +10040,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          // We must get this work done here because the power manager will drop
          // the wake lock and let the system suspend once this function returns.
          synchronized (mLock) {
-@@ -6669,8 +6854,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6669,8 +7071,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -9657,22 +10055,26 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
  
          // Since goToSleep performs these functions synchronously, we must
          // do the same here.  We cannot post this work to a handler because
-@@ -7061,6 +7252,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7061,6 +7469,42 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      @Override
      public int rotationForOrientationLw(int orientation, int lastRotation) {
 +        // The EPDC's native panel transform is independent of app orientation.
 +        // Honor explicit app directions without enabling sensor-driven auto rotation.
++        // There is no accelerometer, so every other orientation follows the rotation
++        // the user locked from the quick panel or a button (freezeRotation ->
++        // Settings.System.USER_ROTATION). Here USER_ROTATION only says portrait or
++        // landscape: landscape always turns the way RIDI 설정 > 가로 회전 방향 says
++        // (RidiKeyActions.KEY_LANDSCAPE_ROTATION, 90 or 270), and 180 is never used.
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            final int landscape = mRidiKeys.landscapeRotation;
 +            switch (orientation) {
 +                case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
-+                    return mLandscapeRotation;
-+                case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:
-+                    return mSeascapeRotation;
 +                case ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:
 +                case ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE:
-+                    return isLandscapeOrSeascape(lastRotation)
-+                            ? lastRotation : mLandscapeRotation;
++                    return landscape;
++                case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE:
++                    return (landscape + 2) % 4;
 +                case ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:
 +                    return mPortraitRotation;
 +                case ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT:
@@ -9682,15 +10084,29 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
 +                    return isAnyPortrait(lastRotation) ? lastRotation : mPortraitRotation;
 +                case ActivityInfo.SCREEN_ORIENTATION_LOCKED:
 +                    return lastRotation;
-+                default:
++                case ActivityInfo.SCREEN_ORIENTATION_NOSENSOR:
++                    // As in AOSP, nosensor ignores the user's rotation lock.
 +                    return Surface.ROTATION_0;
++                default:
++                    synchronized (mLock) {
++                        return mUserRotationMode == WindowManagerPolicy.USER_ROTATION_LOCKED
++                                && (mUserRotation & 1) != 0 ? landscape : Surface.ROTATION_0;
++                    }
 +            }
 +        }
 +
          if (false) {
              Slog.v(TAG, "rotationForOrientationLw(orient="
                          + orientation + ", last=" + lastRotation
-@@ -7390,6 +7607,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7250,6 +7694,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+     @Override
+     public void setRotationLw(int rotation) {
++        mRidiRotation = rotation;
+         mOrientationListener.setCurrentRotation(rotation);
+     }
+ 
+@@ -7390,6 +7835,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      /** {@inheritDoc} */
      @Override
      public void showBootMessage(final CharSequence msg, final boolean always) {
@@ -9709,7 +10125,7 @@ index 7407fd4b5f9ef774a52ba3025e40b441f55f3a0c..a072986fe7b6940ae29ec31289dba922
          mHandler.post(new Runnable() {
              @Override public void run() {
                  if (mBootMsgDialog == null) {
-@@ -7562,12 +7791,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7562,12 +8019,27 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          updateRotation(true);
      }
  
@@ -9827,6 +10243,167 @@ index dbafc424b7fdedbfe10896cf191b240b7eab0b3e..5ebb382e87144e131c2f6cfec031d2dd
              if (sSettingValue != null && sSettingValue.equals(value)) return;
              setFilters(value);
              sSettingValue = value;
+diff --git a/services/core/java/com/android/server/policy/RidiKeyActions.java b/services/core/java/com/android/server/policy/RidiKeyActions.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..68c2ce535c9c3ffbc54976787333d089540a1756
+--- /dev/null
++++ b/services/core/java/com/android/server/policy/RidiKeyActions.java
+@@ -0,0 +1,155 @@
++package com.android.server.policy;
++
++import android.content.ContentResolver;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.view.Surface;
++
++/**
++ * E70Q10 hardware button assignments, and which way landscape turns.
++ *
++ * The reader Settings app (RIDI 설정 > 버튼 설정) writes these Settings.System keys;
++ * PhoneWindowManager keeps one immutable {@link Config} snapshot so the input
++ * threads never wait for SettingsProvider. Action ids are plain strings shared
++ * with com.android.settings.ridi.RidiButtonSettings.
++ */
++final class RidiKeyActions {
++    static final String NONE = "none";
++    static final String BACK = "back";
++    static final String HOME = "home";
++    static final String RECENTS = "recents";
++    static final String QUICK_PANEL = "quick_panel";
++    static final String REFRESH = "refresh";
++    static final String FRONTLIGHT = "frontlight";
++    static final String ROTATE = "rotate";
++    static final String SCREENSHOT = "screenshot";
++    static final String POWER_MENU = "power_menu";
++    static final String READER_SETTINGS = "reader_settings";
++
++    static final String KEY_QUICK_SHORT = "ridi_key_quick_short";
++    static final String KEY_QUICK_DOUBLE = "ridi_key_quick_double";
++    static final String KEY_QUICK_LONG = "ridi_key_quick_long";
++    static final String KEY_PAGE_LONG = "ridi_key_page_long";
++    static final String KEY_PAGE_CHORD = "ridi_key_page_chord";
++    static final String KEY_POWER_DOUBLE = "ridi_key_power_double";
++    /** "page" (PAGE_UP/PAGE_DOWN), "volume" (VOLUME_UP/VOLUME_DOWN) or "touch". */
++    static final String KEY_PAGE_MODE = "ridi_page_key_mode";
++    static final String KEY_PAGE_SWAP = "ridi_page_key_swap";
++    static final String KEY_PAGE_ROTATION_FIX = "ridi_page_key_rotation_fix";
++    /**
++     * Landscape direction (RIDI 설정 > 화면 및 조명 > 가로 회전 방향):
++     * Surface.ROTATION_90, the device turned counter-clockwise (default), or
++     * Surface.ROTATION_270, turned clockwise. 180 degrees is never offered.
++     */
++    static final String KEY_LANDSCAPE_ROTATION = "ridi_landscape_rotation";
++
++    static final String MODE_PAGE = "page";
++    static final String MODE_VOLUME = "volume";
++    static final String MODE_TOUCH = "touch";
++
++    static final String[] SETTINGS = {
++            KEY_QUICK_SHORT, KEY_QUICK_DOUBLE, KEY_QUICK_LONG, KEY_PAGE_LONG,
++            KEY_PAGE_CHORD, KEY_POWER_DOUBLE, KEY_PAGE_MODE, KEY_PAGE_SWAP,
++            KEY_PAGE_ROTATION_FIX, RidiPageRefreshChord.SETTING, KEY_LANDSCAPE_ROTATION,
++    };
++
++    private static final String[] ACTIONS = {
++            NONE, BACK, HOME, RECENTS, QUICK_PANEL, REFRESH, FRONTLIGHT, ROTATE,
++            SCREENSHOT, POWER_MENU, READER_SETTINGS,
++    };
++
++    private RidiKeyActions() {}
++
++    static boolean isNone(String action) {
++        return action == null || NONE.equals(action);
++    }
++
++    static final class Config {
++        /** Before the first load: the behaviour this device had without settings. */
++        static final Config DEFAULT = new Config(BACK, NONE, QUICK_PANEL, NONE, NONE, NONE,
++                MODE_PAGE, false, true, Surface.ROTATION_90);
++
++        final String quickShort;
++        final String quickDouble;
++        final String quickLong;
++        final String pageLong;
++        final String pageChord;
++        final String powerDouble;
++        final String pageMode;
++        final boolean pageSwap;
++        final boolean pageRotationFix;
++        /** Surface.ROTATION_90 or ROTATION_270. */
++        final int landscapeRotation;
++
++        Config(String quickShort, String quickDouble, String quickLong, String pageLong,
++                String pageChord, String powerDouble, String pageMode, boolean pageSwap,
++                boolean pageRotationFix, int landscapeRotation) {
++            this.quickShort = quickShort;
++            this.quickDouble = quickDouble;
++            this.quickLong = quickLong;
++            this.pageLong = pageLong;
++            this.pageChord = pageChord;
++            this.powerDouble = powerDouble;
++            this.pageMode = pageMode;
++            this.pageSwap = pageSwap;
++            this.pageRotationFix = pageRotationFix;
++            this.landscapeRotation = landscapeRotation;
++        }
++
++        static Config load(ContentResolver resolver) {
++            // The older on/off chord switch stays the default for the chord action.
++            final boolean legacyChordRefresh = Settings.System.getIntForUser(resolver,
++                    RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
++            String mode = read(resolver, KEY_PAGE_MODE, MODE_PAGE);
++            if (!MODE_VOLUME.equals(mode) && !MODE_TOUCH.equals(mode)) mode = MODE_PAGE;
++            return new Config(
++                    action(resolver, KEY_QUICK_SHORT, BACK),
++                    action(resolver, KEY_QUICK_DOUBLE, NONE),
++                    action(resolver, KEY_QUICK_LONG, QUICK_PANEL),
++                    action(resolver, KEY_PAGE_LONG, NONE),
++                    action(resolver, KEY_PAGE_CHORD, legacyChordRefresh ? REFRESH : NONE),
++                    action(resolver, KEY_POWER_DOUBLE, NONE),
++                    mode,
++                    Settings.System.getIntForUser(resolver, KEY_PAGE_SWAP, 0,
++                            UserHandle.USER_CURRENT) != 0,
++                    Settings.System.getIntForUser(resolver, KEY_PAGE_ROTATION_FIX, 1,
++                            UserHandle.USER_CURRENT) != 0,
++                    Settings.System.getIntForUser(resolver, KEY_LANDSCAPE_ROTATION,
++                            Surface.ROTATION_90, UserHandle.USER_CURRENT)
++                            == Surface.ROTATION_270
++                            ? Surface.ROTATION_270 : Surface.ROTATION_90);
++        }
++
++        /** Page keys need interception only when they do something other than pass through. */
++        boolean remapsPageKeys(int rotation) {
++            return !MODE_PAGE.equals(pageMode) || !isNone(pageLong)
++                    || invertsPageKeys(rotation);
++        }
++
++        /**
++         * The buttons sit on the right edge in portrait, PAGE_UP above PAGE_DOWN.
++         * At ROTATION_90 (device turned counter-clockwise) they end up on the top
++         * edge with PAGE_UP on the left, which still reads as previous/next. At 180
++         * and 270 the upper button becomes the lower/right one, so those invert.
++         */
++        boolean invertsPageKeys(int rotation) {
++            final boolean rotated = pageRotationFix
++                    && (rotation == Surface.ROTATION_180 || rotation == Surface.ROTATION_270);
++            return pageSwap ^ rotated;
++        }
++    }
++
++    private static String action(ContentResolver resolver, String key, String fallback) {
++        final String value = read(resolver, key, fallback);
++        for (String known : ACTIONS) {
++            if (known.equals(value)) return known;
++        }
++        return fallback;
++    }
++
++    private static String read(ContentResolver resolver, String key, String fallback) {
++        final String value = Settings.System.getStringForUser(resolver, key,
++                UserHandle.USER_CURRENT);
++        return value == null || value.isEmpty() ? fallback : value;
++    }
++}
 diff --git a/services/core/java/com/android/server/policy/RidiPageRefreshChord.java b/services/core/java/com/android/server/policy/RidiPageRefreshChord.java
 new file mode 100644
 index 0000000000000000000000000000000000000000..d38678b364851ef111f4c82ca54b42a4a0da7d70
@@ -9925,10 +10502,10 @@ index 0000000000000000000000000000000000000000..d38678b364851ef111f4c82ca54b42a4
 +}
 diff --git a/services/core/java/com/android/server/policy/RidiWifiSleepController.java b/services/core/java/com/android/server/policy/RidiWifiSleepController.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5761e65602007a63c1355f79b394aa817a12778a
+index 0000000000000000000000000000000000000000..8d72aac4c439db2944c22fbf99b2641e3a40f3ba
 --- /dev/null
 +++ b/services/core/java/com/android/server/policy/RidiWifiSleepController.java
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,130 @@
 +package com.android.server.policy;
 +
 +import android.content.BroadcastReceiver;
@@ -9964,6 +10541,12 @@ index 0000000000000000000000000000000000000000..5761e65602007a63c1355f79b394aa81
 +            public boolean airplane() {
 +                return Settings.Global.getInt(mContext.getContentResolver(),
 +                        Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
++            }
++            public boolean wifiRequested() {
++                // WifiSettingsStore: 1 = enabled, 2 = enabled with airplane override.
++                int on = Settings.Global.getInt(mContext.getContentResolver(),
++                        Settings.Global.WIFI_ON, 0);
++                return on == 1 || on == 2;
 +            }
 +            public boolean scanAvailable() {
 +                return Settings.Global.getInt(mContext.getContentResolver(),
@@ -10055,10 +10638,10 @@ index 0000000000000000000000000000000000000000..5761e65602007a63c1355f79b394aa81
 +}
 diff --git a/services/core/java/com/android/server/policy/RidiWifiSleepPolicy.java b/services/core/java/com/android/server/policy/RidiWifiSleepPolicy.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..830bebe28937f3cadfcbd6718c41947cf15bb5d2
+index 0000000000000000000000000000000000000000..6c5ba26d6c076758c09ea207351f2fc91498df2f
 --- /dev/null
 +++ b/services/core/java/com/android/server/policy/RidiWifiSleepPolicy.java
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,68 @@
 +package com.android.server.policy;
 +
 +/** Serialized sleep/wake decisions; no polling or driver waits. */
@@ -10074,6 +10657,8 @@ index 0000000000000000000000000000000000000000..830bebe28937f3cadfcbd6718c41947c
 +        boolean enabled();
 +        boolean interactive();
 +        boolean airplane();
++        /** The saved user choice (Settings.Global.WIFI_ON is enabled or airplane override). */
++        boolean wifiRequested();
 +        boolean scanAvailable();
 +        boolean setScanAvailable(boolean enabled);
 +        int wifiState();
@@ -10090,8 +10675,11 @@ index 0000000000000000000000000000000000000000..830bebe28937f3cadfcbd6718c41947c
 +        Environment e = mEnvironment;
 +        if (!e.enabled() || e.interactive()) return false;
 +        if (e.restoreMarker() != 0) return e.wifiState() == DISABLING;
-+        int state = e.wifiState();
-+        if (state != ENABLED && state != ENABLING) return false;
++        // Decide from the saved choice, not the momentary state: just after the
++        // user turns Wi-Fi off, WifiStateMachine can still report ENABLED, and the
++        // marker would turn Wi-Fi back on at the next wake or boot. During the
++        // driver load after turning it on, it still reports DISABLED.
++        if (!e.wifiRequested()) return false;
 +        boolean scan = e.scanAvailable();
 +        int marker = RESTORE_WIFI | (scan ? RESTORE_SCAN : 0)
 +                | (e.airplane() ? WAS_AIRPLANE : 0);
@@ -10110,19 +10698,39 @@ index 0000000000000000000000000000000000000000..830bebe28937f3cadfcbd6718c41947c
 +        Environment e = mEnvironment;
 +        int marker = e.restoreMarker();
 +        if (marker == 0) return;
-+        if ((marker & RESTORE_SCAN) != 0 && !e.setScanAvailable(true)) return;
++        // A marker belongs to one sleep. Clear it before anything can fail: one
++        // left behind (UNKNOWN driver state, a failed setting write, an exception)
++        // turned Wi-Fi on at a later wake or at boot after the user had switched
++        // it off. A failed restore now leaves Wi-Fi off, which the user can see.
++        e.setRestoreMarker(0);
++        if ((marker & RESTORE_SCAN) != 0) e.setScanAvailable(true);
 +        // Do not undo airplane mode enabled after the sleep transition.
-+        if (e.airplane() && (marker & WAS_AIRPLANE) == 0) {
-+            e.setRestoreMarker(0);
-+            return;
-+        }
++        if (e.airplane() && (marker & WAS_AIRPLANE) == 0) return;
 +        int state = e.wifiState();
-+        if (state == ENABLED || state == ENABLING
-+                || ((state == DISABLED || state == DISABLING) && e.setWifi(true))) {
-+            e.setRestoreMarker(0);
-+        }
++        if (state != ENABLED && state != ENABLING) e.setWifi(true);
 +    }
 +}
+diff --git a/services/core/java/com/android/server/policy/SystemGesturesPointerEventListener.java b/services/core/java/com/android/server/policy/SystemGesturesPointerEventListener.java
+index 598c58e50e792e289ff159253f43f6e4877f559e..4880683c011f100a88a4272559d98604eea03d96 100644
+--- a/services/core/java/com/android/server/policy/SystemGesturesPointerEventListener.java
++++ b/services/core/java/com/android/server/policy/SystemGesturesPointerEventListener.java
+@@ -59,6 +59,8 @@ public class SystemGesturesPointerEventListener implements PointerEventListener
+ 
+     int screenHeight;
+     int screenWidth;
++    /** E70Q10: start x of the last swipe reported by onSwipeFromTop(), or -1. */
++    float lastSwipeFromTopX = -1;
+     private int mDownPointers;
+     private boolean mSwipeFireable;
+     private boolean mDebugFireable;
+@@ -221,6 +223,7 @@ public class SystemGesturesPointerEventListener implements PointerEventListener
+         if (fromY <= mSwipeStartThreshold
+                 && y > fromY + mSwipeDistanceThreshold
+                 && elapsed < SWIPE_TIMEOUT_MS) {
++            lastSwipeFromTopX = fromX;
+             return SWIPE_FROM_TOP;
+         }
+         if (fromY >= screenHeight - mSwipeStartThreshold
 diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
 index 50f4f24c8d44ccd0c79cff3355f88c5a22d7bfef..f25c7aad99294ab39f831385904dd261783d69c6 100644
 --- a/services/core/java/com/android/server/power/PowerManagerService.java

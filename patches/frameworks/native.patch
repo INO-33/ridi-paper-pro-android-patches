@@ -653,6 +653,32 @@ index 145c0597bde6937fe880a89e3648065635d900e7..fd850bfae7c0504112948fdc1c7310c2
      // Set a new active configuration using an index relative to the list
      // returned by getDisplayInfo
      static status_t setActiveConfig(const sp<IBinder>& display, int id);
+diff --git a/opengl/libagl/context.h b/opengl/libagl/context.h
+index 18ef7d5716fb561b437552b01b1a1c2d32af7c9a..e088b94db9a9388d55596a47a4ca4d6110eed224 100644
+--- a/opengl/libagl/context.h
++++ b/opengl/libagl/context.h
+@@ -554,6 +554,10 @@ struct compute_iterators_t
+     int iteratorsScale(int32_t it[3],
+             int32_t c0, int32_t c1, int32_t c2) const;
+ 
++    int iteratorsClamp(int32_t it[3],
++            int32_t c0, int32_t c1, int32_t c2,
++            int32_t xmax, int32_t ymax) const;
++
+     void iterators1616(GGLfixed it[3],
+             GGLfixed c0, GGLfixed c1, GGLfixed c2) const;
+ 
+@@ -573,6 +577,10 @@ private:
+     uint8_t m_scale;
+     uint8_t m_area_scale;
+     uint8_t m_reserved[2];
++    // E70Q10: initLerp() normalizes the deltas above in place. Keep the raw
++    // window deltas for iteratorsClamp(). Appended after the members that
++    // iterators.S reads by offset.
++    GGLcoord m_rdx01, m_rdy10, m_rdx20, m_rdy02;
+ 
+ };
+ 
 diff --git a/opengl/libagl/egl.cpp b/opengl/libagl/egl.cpp
 index a91fb1f19950ea8f9e18e307b8d61cc3da6da2b5..737f6c1e63a641d260d0bd08b0f21e945c0df233 100644
 --- a/opengl/libagl/egl.cpp
@@ -1075,10 +1101,21 @@ index a91fb1f19950ea8f9e18e307b8d61cc3da6da2b5..737f6c1e63a641d260d0bd08b0f21e94
      return EGL_TRUE;
  }
 diff --git a/opengl/libagl/primitives.cpp b/opengl/libagl/primitives.cpp
-index 57a798deb3c953759f2fea96d27885e182b64c48..d66e1abe76731b3c033e54ad0ec1c03a4a41324a 100644
+index 57a798deb3c953759f2fea96d27885e182b64c48..01c36fdf4f7f59f6a080cd0532e8b67ecdb801be 100644
 --- a/opengl/libagl/primitives.cpp
 +++ b/opengl/libagl/primitives.cpp
-@@ -318,8 +318,17 @@ int compute_iterators_t::iteratorsScale(GGLfixed* it,
+@@ -255,6 +255,10 @@ void compute_iterators_t::initLerp(vertex_t const* v0, uint32_t enables)
+ {
+     m_x0 = v0->window.x;
+     m_y0 = v0->window.y;
++    m_rdx01 = m_dx01;
++    m_rdy10 = m_dy10;
++    m_rdx20 = m_dx20;
++    m_rdy02 = m_dy02;
+     const GGLcoord area = (m_area + TRI_HALF) >> TRI_FRACTION_BITS;
+     const GGLcoord minArea = 2; // cannot be inverted
+     // triangles with an area smaller than 1.0 are not smooth-shaded
+@@ -318,8 +322,17 @@ int compute_iterators_t::iteratorsScale(GGLfixed* it,
          dc02 >>= -scale;
      }
      const int s = m_area_scale;
@@ -1098,6 +1135,100 @@ index 57a798deb3c953759f2fea96d27885e182b64c48..d66e1abe76731b3c033e54ad0ec1c03a
      int32_t c = c0 - (gglMulAddx(dcdx, m_x0, 
              gglMulx(dcdy, m_y0, TRI_FRACTION_BITS), TRI_FRACTION_BITS));
      it[0] = c;
+@@ -328,6 +341,54 @@ int compute_iterators_t::iteratorsScale(GGLfixed* it,
+     return scale;
+ }
+ 
++/*
++ * E70Q10: clamp-mode texture coordinates arrive premultiplied by the texture
++ * size (16.16 texels, up to ~2^27). iteratorsScale() sizes its block exponent
++ * for any coordinate range, so a layer far from the window origin ends up at
++ * scale -9 and its per-pixel gradient keeps only ~7 bits: one rounding step
++ * (128 -> 127) stretches the texture by 0.8%. In landscape the 45-pixel status
++ * bar strip lies at fb x=1359..1404 and was drawn 0.7% wide, pushing its last
++ * 13 pixels (the clock's end padding) off the screen.
++ *
++ * Solve the same plane in double precision and use the finest scale whose
++ * values stay within 2^30 anywhere the scanline code can evaluate them, i.e.
++ * from x=0 to xmax and from y=0 to ymax. The scanline setup shifts clamp
++ * iterators by -scale into 16.16 texels, so scale 0 is already exact; never
++ * go above it, and keep iteratorsScale() whenever it is at least as fine.
++ */
++int compute_iterators_t::iteratorsClamp(int32_t* it,
++        int32_t c0, int32_t c1, int32_t c2,
++        int32_t xmax, int32_t ymax) const
++{
++    const int scale = iteratorsScale(it, c0, c1, c2);
++    if (scale >= 0 || m_area == 0)
++        return scale;
++    if (abs((m_area + TRI_HALF) >> TRI_FRACTION_BITS) < 2)
++        return scale;    // iteratorsScale() leaves such triangles flat
++
++    // m_area and the raw deltas are in window units (1/16 pixel).
++    const double dc01 = double(c1) - double(c0);
++    const double dc02 = double(c2) - double(c0);
++    const double perPixel = double(1 << TRI_FRACTION_BITS) / double(m_area);
++    const double dcdx = (dc01 * m_rdy02 + dc02 * m_rdy10) * perPixel;
++    const double dcdy = (dc02 * m_rdx01 + dc01 * m_rdx20) * perPixel;
++    const double origin = double(c0) -
++            (dcdx * m_x0 + dcdy * m_y0) / double(1 << TRI_FRACTION_BITS);
++
++    const double bound = fabs(origin) + fabs(dcdx) * xmax + fabs(dcdy) * ymax;
++    const double limit = double(1 << 30);
++    int precise = 0;
++    while (precise > -31 && ldexp(bound, precise) > limit)
++        precise--;
++    if (precise <= scale)
++        return scale;
++
++    it[0] = int32_t(llround(ldexp(origin, precise)));
++    it[1] = int32_t(llround(ldexp(dcdx, precise)));
++    it[2] = int32_t(llround(ldexp(dcdy, precise)));
++    return precise;
++}
++
+ void compute_iterators_t::iterators1616(GGLfixed* it,
+         GGLfixed c0, GGLfixed c1, GGLfixed c2) const
+ {
+@@ -717,9 +778,15 @@ void lerp_texcoords(ogles_context_t* c,
+ {
+     const compute_iterators_t& lerp = c->lerp;
+     int32_t itt[8] __attribute__((aligned(16)));
++    // Largest window coordinate (pixels) the scanline code can evaluate for
++    // this triangle, with a pixel of margin; see iteratorsClamp().
++    const int32_t xmax = (max(max(abs(v0->window.x), abs(v1->window.x)),
++            abs(v2->window.x)) >> TRI_FRACTION_BITS) + 2;
++    const int32_t ymax = (max(max(abs(v0->window.y), abs(v1->window.y)),
++            abs(v2->window.y)) >> TRI_FRACTION_BITS) + 2;
+     for (int i=0 ; i<GGL_TEXTURE_UNIT_COUNT ; i++) {
+         const texture_t& tmu = c->rasterizer.state.texture[i];
+-        if (!tmu.enable) 
++        if (!tmu.enable)
+             continue;
+ 
+         // compute the jacobians using block floating-point
+@@ -743,15 +810,19 @@ void lerp_texcoords(ogles_context_t* c,
+             s0 *= width;
+             s1 *= width;
+             s2 *= width;
++            itt[6] = -lerp.iteratorsClamp(itt+0, s0, s1, s2, xmax, ymax);
++        } else {
++            itt[6] = -lerp.iteratorsScale(itt+0, s0, s1, s2);
+         }
+         if (tmu.t_wrap == GGL_CLAMP) {
+             const int height = tmu.surface.height;
+             t0 *= height;
+             t1 *= height;
+             t2 *= height;
++            itt[7] = -lerp.iteratorsClamp(itt+3, t0, t1, t2, xmax, ymax);
++        } else {
++            itt[7] = -lerp.iteratorsScale(itt+3, t0, t1, t2);
+         }
+-        itt[6] = -lerp.iteratorsScale(itt+0, s0, s1, s2);
+-        itt[7] = -lerp.iteratorsScale(itt+3, t0, t1, t2);
+         c->rasterizer.procs.texCoordGradScale8xv(c, i, itt);
+     }
+ }
 diff --git a/opengl/libs/EGL/Loader.cpp b/opengl/libs/EGL/Loader.cpp
 index 23a2c23f4b67a6fb7b053ae42369a06cfb9f78ee..1de6af60dd52ec27d2d622c2f91bc5e3e7480b2b 100644
 --- a/opengl/libs/EGL/Loader.cpp

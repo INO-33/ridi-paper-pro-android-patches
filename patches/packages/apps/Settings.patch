@@ -1469,6 +1469,35 @@ index 0000000000000000000000000000000000000000..9532bd94c81c3908fbe4ca75565cc889
 +        <bitmap android:src="@drawable/ridi_stock_page_right" />
 +    </item>
 +</layer-list>
+diff --git a/res/drawable/ridi_icon_rotation.xml b/res/drawable/ridi_icon_rotation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8da5c25712573366a30822cb497a3d4b33cf2415
+--- /dev/null
++++ b/res/drawable/ridi_icon_rotation.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- 가로 회전 방향: a portrait device with arrows turning it to landscape. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="30dp"
++    android:height="30dp"
++    android:viewportWidth="60"
++    android:viewportHeight="60">
++    <path
++        android:fillColor="@android:color/transparent"
++        android:strokeColor="#ff000000"
++        android:strokeWidth="3"
++        android:pathData="M21,15 L39,15 L39,45 L21,45 Z" />
++    <path
++        android:fillColor="@android:color/transparent"
++        android:strokeColor="#ff000000"
++        android:strokeWidth="3"
++        android:pathData="M11,26 A20,20 0 0,1 30,9 M25,4 L30,9 L25,14" />
++    <path
++        android:fillColor="@android:color/transparent"
++        android:strokeColor="#ff000000"
++        android:strokeWidth="3"
++        android:pathData="M49,34 A20,20 0 0,1 30,51 M35,46 L30,51 L35,56" />
++</vector>
 diff --git a/res/drawable/ridi_panel_background.xml b/res/drawable/ridi_panel_background.xml
 new file mode 100644
 index 0000000000000000000000000000000000000000..7c645793024e2214d88fcc3bfd3a98f308e6c035
@@ -6680,12 +6709,110 @@ index 0000000000000000000000000000000000000000..2b86798ddd577040150cff0934a2db65
 +        return Math.max(MIN_TIMEOUT_SECONDS, Math.min(MAX_TIMEOUT_SECONDS, seconds));
 +    }
 +}
+diff --git a/src/com/android/settings/ridi/RidiButtonSettings.java b/src/com/android/settings/ridi/RidiButtonSettings.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..9df10791df5c0e3bb1c65a07c8fbe6432457d9a2
+--- /dev/null
++++ b/src/com/android/settings/ridi/RidiButtonSettings.java
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (C) 2026 E70Q10 Android port
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ */
++package com.android.settings.ridi;
++
++import android.content.ContentResolver;
++import android.provider.Settings;
++
++/**
++ * Hardware button assignments read by PhoneWindowManager
++ * (com.android.server.policy.RidiKeyActions). Keys, action ids and defaults
++ * must match that class.
++ */
++final class RidiButtonSettings {
++    static final String KEY_QUICK_SHORT = "ridi_key_quick_short";
++    static final String KEY_QUICK_DOUBLE = "ridi_key_quick_double";
++    static final String KEY_QUICK_LONG = "ridi_key_quick_long";
++    static final String KEY_PAGE_LONG = "ridi_key_page_long";
++    static final String KEY_PAGE_CHORD = "ridi_key_page_chord";
++    static final String KEY_POWER_DOUBLE = "ridi_key_power_double";
++    static final String KEY_PAGE_MODE = "ridi_page_key_mode";
++    static final String KEY_PAGE_SWAP = "ridi_page_key_swap";
++    static final String KEY_PAGE_ROTATION_FIX = "ridi_page_key_rotation_fix";
++    private static final String LEGACY_CHORD_REFRESH = "ridi_page_key_refresh";
++
++    static final String[] ACTIONS = {
++            "none", "back", "home", "recents", "quick_panel", "refresh", "frontlight",
++            "rotate", "screenshot", "power_menu", "reader_settings",
++    };
++    static final String[] ACTION_LABELS = {
++            "없음", "뒤로가기", "홈", "실행 중인 앱", "빠른 설정", "전체 새로고침",
++            "조명 켜기/끄기", "화면 회전 (세로/가로)", "스크린샷", "전원 메뉴", "설정 열기",
++    };
++
++    static final String[] PAGE_MODES = {"page", "volume", "touch"};
++    static final String[] PAGE_MODE_LABELS = {
++            "페이지 키 (기본)", "볼륨 키 (카카오페이지·시리즈 등)", "화면 좌·우 터치",
++    };
++
++    private RidiButtonSettings() {}
++
++    static String defaultAction(ContentResolver resolver, String key) {
++        switch (key) {
++            case KEY_QUICK_SHORT:
++                return "back";
++            case KEY_QUICK_LONG:
++                return "quick_panel";
++            case KEY_PAGE_CHORD:
++                return Settings.System.getInt(resolver, LEGACY_CHORD_REFRESH, 0) != 0
++                        ? "refresh" : "none";
++            default:
++                return "none";
++        }
++    }
++
++    static String getAction(ContentResolver resolver, String key) {
++        final String value = Settings.System.getString(resolver, key);
++        for (String action : ACTIONS) {
++            if (action.equals(value)) return action;
++        }
++        return defaultAction(resolver, key);
++    }
++
++    static void setAction(ContentResolver resolver, String key, String action) {
++        Settings.System.putString(resolver, key, action);
++    }
++
++    static String actionLabel(String action) {
++        for (int i = 0; i < ACTIONS.length; i++) {
++            if (ACTIONS[i].equals(action)) return ACTION_LABELS[i];
++        }
++        return ACTION_LABELS[0];
++    }
++
++    static int pageModeIndex(ContentResolver resolver) {
++        final String value = Settings.System.getString(resolver, KEY_PAGE_MODE);
++        for (int i = 0; i < PAGE_MODES.length; i++) {
++            if (PAGE_MODES[i].equals(value)) return i;
++        }
++        return 0;
++    }
++
++    static boolean isSwap(ContentResolver resolver) {
++        return Settings.System.getInt(resolver, KEY_PAGE_SWAP, 0) != 0;
++    }
++
++    static boolean isRotationFix(ContentResolver resolver) {
++        return Settings.System.getInt(resolver, KEY_PAGE_ROTATION_FIX, 1) != 0;
++    }
++}
 diff --git a/src/com/android/settings/ridi/RidiDetailSettingsActivity.java b/src/com/android/settings/ridi/RidiDetailSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..2899509cba38e57794d963eb39370df8b3a9eb26
+index 0000000000000000000000000000000000000000..af1a1d2ab3d42fc4c69b1cf7e79e626697127fdb
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiDetailSettingsActivity.java
-@@ -0,0 +1,660 @@
+@@ -0,0 +1,734 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -6696,6 +6823,7 @@ index 0000000000000000000000000000000000000000..2899509cba38e57794d963eb39370df8
 +import android.app.Activity;
 +import android.app.AlarmManager;
 +import android.app.AlertDialog;
++import android.content.ContentResolver;
 +import android.app.DatePickerDialog;
 +import android.app.Dialog;
 +import android.app.TimePickerDialog;
@@ -6756,6 +6884,7 @@ index 0000000000000000000000000000000000000000..2899509cba38e57794d963eb39370df8
 +    public static final String MODE_DEVICE_INFO = "device_info";
 +    public static final String MODE_DEVELOPER = "developer";
 +    public static final String MODE_DATE_TIME = "date_time";
++    public static final String MODE_BUTTONS = "buttons";
 +    private static final String MODE_APP_DETAIL = "app_detail";
 +    private static final String EXTRA_PACKAGE = "package";
 +
@@ -6832,6 +6961,9 @@ index 0000000000000000000000000000000000000000..2899509cba38e57794d963eb39370df8
 +        } else if (MODE_DATE_TIME.equals(mMode)) {
 +            title.setText("날짜 및 시간");
 +            rows = dateTimeRows();
++        } else if (MODE_BUTTONS.equals(mMode)) {
++            title.setText("버튼 설정");
++            rows = buttonRows();
 +        } else if (MODE_APP_DETAIL.equals(mMode)) {
 +            title.setText("앱 정보");
 +            rows = appDetailRows(getIntent().getStringExtra(EXTRA_PACKAGE));
@@ -7109,6 +7241,75 @@ index 0000000000000000000000000000000000000000..2899509cba38e57794d963eb39370df8
 +        final int width = Math.min((int) (430 * metrics.density + 0.5f),
 +                metrics.widthPixels - (int) (48 * metrics.density + 0.5f));
 +        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
++    }
++
++    /**
++     * Hardware button assignments (RidiButtonSettings). PhoneWindowManager
++     * observes the keys, so a change applies to the next press.
++     */
++    private List<Row> buttonRows() {
++        final List<Row> rows = new ArrayList<>();
++        final ContentResolver resolver = getContentResolver();
++        final Drawable icon = getDrawable(R.drawable.ridi_icon_page_buttons);
++        addActionRow(rows, icon, "퀵 버튼 짧게", RidiButtonSettings.KEY_QUICK_SHORT);
++        addActionRow(rows, icon, "퀵 버튼 두 번",
++                RidiButtonSettings.KEY_QUICK_DOUBLE);
++        addActionRow(rows, icon, "퀵 버튼 길게", RidiButtonSettings.KEY_QUICK_LONG);
++        addActionRow(rows, icon, "페이지 버튼 길게", RidiButtonSettings.KEY_PAGE_LONG);
++        addActionRow(rows, icon, "페이지 버튼 상·하 동시 누름",
++                RidiButtonSettings.KEY_PAGE_CHORD);
++        addActionRow(rows, icon, "전원 버튼 두 번", RidiButtonSettings.KEY_POWER_DOUBLE);
++        final int mode = RidiButtonSettings.pageModeIndex(resolver);
++        rows.add(new Row(icon, "페이지 버튼 모드", RidiButtonSettings.PAGE_MODE_LABELS[mode],
++                true, () -> new AlertDialog.Builder(this)
++                        .setTitle("페이지 버튼 모드")
++                        .setSingleChoiceItems(RidiButtonSettings.PAGE_MODE_LABELS, mode,
++                                (dialog, which) -> {
++                                    Settings.System.putString(resolver,
++                                            RidiButtonSettings.KEY_PAGE_MODE,
++                                            RidiButtonSettings.PAGE_MODES[which]);
++                                    dialog.dismiss();
++                                    showPage();
++                                })
++                        .setNegativeButton("취소", null)
++                        .show()));
++        final boolean swap = RidiButtonSettings.isSwap(resolver);
++        rows.add(Row.switchRow(icon, "페이지 버튼 상·하 반전",
++                swap ? "위 버튼: 다음 페이지" : "위 버튼: 이전 페이지", swap, () -> {
++                    Settings.System.putInt(resolver, RidiButtonSettings.KEY_PAGE_SWAP,
++                            swap ? 0 : 1);
++                    showPage();
++                }));
++        final boolean rotationFix = RidiButtonSettings.isRotationFix(resolver);
++        rows.add(Row.switchRow(icon, "회전 자동 보정",
++                "화면이 뒤집히면 위·아래 버튼 방향을 맞춤", rotationFix, () -> {
++                    Settings.System.putInt(resolver, RidiButtonSettings.KEY_PAGE_ROTATION_FIX,
++                            rotationFix ? 0 : 1);
++                    showPage();
++                }));
++        return rows;
++    }
++
++    private void addActionRow(List<Row> rows, Drawable icon, String title, String key) {
++        final ContentResolver resolver = getContentResolver();
++        final String current = RidiButtonSettings.getAction(resolver, key);
++        rows.add(new Row(icon, title, RidiButtonSettings.actionLabel(current), true, () -> {
++            int checked = 0;
++            for (int i = 0; i < RidiButtonSettings.ACTIONS.length; i++) {
++                if (RidiButtonSettings.ACTIONS[i].equals(current)) checked = i;
++            }
++            new AlertDialog.Builder(this)
++                    .setTitle(title)
++                    .setSingleChoiceItems(RidiButtonSettings.ACTION_LABELS, checked,
++                            (dialog, which) -> {
++                                RidiButtonSettings.setAction(resolver, key,
++                                        RidiButtonSettings.ACTIONS[which]);
++                                dialog.dismiss();
++                                showPage();
++                            })
++                    .setNegativeButton("취소", null)
++                    .show();
++        }));
 +    }
 +
 +    private List<Row> dateTimeRows() {
@@ -8015,10 +8216,10 @@ index 0000000000000000000000000000000000000000..b075add9710764da6e3f096fff3711c0
 +}
 diff --git a/src/com/android/settings/ridi/RidiFrontlightProvider.java b/src/com/android/settings/ridi/RidiFrontlightProvider.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..971b28622bb95cf06e092b1aadd2b6151d08719f
+index 0000000000000000000000000000000000000000..3ff44478b641b2529cc60cdb41ce435a572716cc
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiFrontlightProvider.java
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,104 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -8031,6 +8232,7 @@ index 0000000000000000000000000000000000000000..971b28622bb95cf06e092b1aadd2b615
 +import android.database.Cursor;
 +import android.net.Uri;
 +import android.os.Bundle;
++import android.provider.Settings;
 +
 +/**
 + * Narrow privileged bridge used by platform SystemUI.
@@ -8044,6 +8246,9 @@ index 0000000000000000000000000000000000000000..971b28622bb95cf06e092b1aadd2b615
 +    public static final String METHOD_GET_STATE = "get_state";
 +    public static final String METHOD_SET_BRIGHTNESS = "set_brightness";
 +    public static final String METHOD_SET_COLOR = "set_color";
++    /** Hardware-button action: off, or back to the level it had before. */
++    public static final String METHOD_TOGGLE = "toggle";
++    private static final String SETTING_LAST_ON = "ridi_frontlight_last_on";
 +
 +    public static final String KEY_VALUE = "value";
 +    public static final String KEY_SUCCESS = "success";
@@ -8067,6 +8272,18 @@ index 0000000000000000000000000000000000000000..971b28622bb95cf06e092b1aadd2b615
 +        } else if (METHOD_SET_COLOR.equals(method)) {
 +            success = RidiFrontlightController.setColor(
 +                    getContext().getContentResolver(), value);
++        } else if (METHOD_TOGGLE.equals(method)) {
++            final int current = RidiFrontlightController.getBrightness();
++            final int max = RidiFrontlightController.getMaxBrightness();
++            final android.content.ContentResolver resolver = getContext().getContentResolver();
++            if (current > 0) {
++                Settings.System.putInt(resolver, SETTING_LAST_ON, current);
++                success = RidiFrontlightController.setBrightness(resolver, 0);
++            } else {
++                final int last = Settings.System.getInt(resolver, SETTING_LAST_ON, 0);
++                success = RidiFrontlightController.setBrightness(resolver,
++                        last > 0 ? last : Math.max(1, max / 2));
++            }
 +        } else if (!METHOD_GET_STATE.equals(method)) {
 +            throw new IllegalArgumentException("Unknown method: " + method);
 +        }
@@ -8531,10 +8748,10 @@ index 0000000000000000000000000000000000000000..4b2d4498d4e7a08d72e4660ffc2b9b03
 +}
 diff --git a/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..6d48c457bf0ce341f039366aca33a6db12ab5adf
+index 0000000000000000000000000000000000000000..6486f145602959518dac481a6e85fcf52399ad26
 --- /dev/null
 +++ b/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,472 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -8552,6 +8769,7 @@ index 0000000000000000000000000000000000000000..6d48c457bf0ce341f039366aca33a6db
 +import android.provider.Settings;
 +import android.text.format.DateFormat;
 +import android.view.LayoutInflater;
++import android.view.Surface;
 +import android.view.View;
 +import android.view.ViewGroup;
 +import android.widget.ArrayAdapter;
@@ -8718,10 +8936,11 @@ index 0000000000000000000000000000000000000000..6d48c457bf0ce341f039366aca33a6db
 +                                screensaverSummary(),
 +                                () -> startActivity(new Intent(this,
 +                                        RidiScreensaverSettingsActivity.class))),
-+                        switchItem(R.drawable.ridi_icon_page_buttons,
-+                                "페이지 버튼 동시 누름으로 새로고침",
-+                                "상·하 버튼을 함께 누르면 화면 전체 갱신",
-+                                isPageKeyRefreshEnabled(), this::togglePageKeyRefresh)
++                        item(R.drawable.ridi_icon_rotation, "가로 회전 방향",
++                                landscapeRotationSummary(), this::pickLandscapeRotation),
++                        item(R.drawable.ridi_icon_page_buttons, "버튼 설정",
++                                "퀵·페이지·전원 버튼 동작과 페이지 버튼 모드",
++                                () -> openDetail(RidiDetailSettingsActivity.MODE_BUTTONS))
 +                };
 +        }
 +    }
@@ -8833,6 +9052,40 @@ index 0000000000000000000000000000000000000000..6d48c457bf0ce341f039366aca33a6db
 +                .show();
 +    }
 +
++    /**
++     * Which way the quick panel rotation cell and the rotate button action turn
++     * the screen to landscape. PhoneWindowManager reads the same key
++     * (RidiKeyActions.KEY_LANDSCAPE_ROTATION) and applies a change at once:
++     * Surface.ROTATION_90 is the device turned counter-clockwise (the default),
++     * ROTATION_270 clockwise. 180 degrees is not offered.
++     */
++    private static final String LANDSCAPE_ROTATION = "ridi_landscape_rotation";
++
++    private boolean isLandscapeClockwise() {
++        return Settings.System.getInt(getContentResolver(), LANDSCAPE_ROTATION,
++                Surface.ROTATION_90) == Surface.ROTATION_270;
++    }
++
++    private String landscapeRotationSummary() {
++        return "기기를 " + (isLandscapeClockwise() ? "시계" : "반시계")
++                + " 방향으로 돌려 가로로 봅니다";
++    }
++
++    private void pickLandscapeRotation() {
++        final String[] labels = { "시계 방향", "반시계 방향" };
++        new AlertDialog.Builder(this)
++                .setTitle("가로 회전 방향")
++                .setSingleChoiceItems(labels, isLandscapeClockwise() ? 0 : 1,
++                        (dialog, which) -> {
++                            Settings.System.putInt(getContentResolver(), LANDSCAPE_ROTATION,
++                                    which == 0 ? Surface.ROTATION_270 : Surface.ROTATION_90);
++                            dialog.dismiss();
++                            showTab(TAB_DISPLAY);
++                        })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
 +    private void pickNavBarTimeout() {
 +        final int[] choices = RidiBarSettings.TIMEOUT_CHOICES_SECONDS;
 +        final String[] labels = new String[choices.length];
@@ -8900,16 +9153,6 @@ index 0000000000000000000000000000000000000000..6d48c457bf0ce341f039366aca33a6db
 +    private String screensaverSummary() {
 +        final ContentResolver resolver = getContentResolver();
 +        return RidiScreensaverSettings.styleLabel(resolver);
-+    }
-+
-+    private boolean isPageKeyRefreshEnabled() {
-+        return Settings.System.getInt(getContentResolver(), "ridi_page_key_refresh", 0) != 0;
-+    }
-+
-+    private void togglePageKeyRefresh() {
-+        Settings.System.putInt(getContentResolver(), "ridi_page_key_refresh",
-+                isPageKeyRefreshEnabled() ? 0 : 1);
-+        showTab(TAB_DISPLAY);
 +    }
 +
 +    private void confirmReboot() {
